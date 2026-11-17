@@ -1,0 +1,19 @@
+HÁN NGỮ TỰ HỌC – SƠ CẤP (Quyển 1–4)
+=====================================
+
+CÁCH MỞ NHANH
+1. Bộ bài giảng gồm 7 file zip (Phan1 ... Phan7). Giải nén CẢ 7 FILE vào
+   CÙNG MỘT thư mục, ví dụ D:\HocTiengTrung. Kết quả là một thư mục
+   "BaiGiang-TiengTrung-SoCap" chứa index.html và audio/b1, b2, b3, b4, hsk.
+2. Mở file "index.html" bằng Google Chrome hoặc Microsoft Edge
+   (chuột phải > Open with / Mở bằng > Chrome hoặc Edge).
+3. Lần đầu bấm "Bấm để nói", chọn "Cho phép" dùng micro.
+
+Hướng dẫn đầy đủ: mở file "HUONG-DAN-SU-DUNG.html".
+
+Không cần Internet cho: nghe, học bài, bài tập, trò chơi, tập viết chữ,
+luyện nói có chấm điểm, module HSK 3.0.
+Tiến độ học được lưu trong trình duyệt: hãy luôn dùng cùng một trình duyệt
+và không di chuyển thư mục sau khi đã bắt đầu học.
+
+Tài liệu dùng cho mục đích tự học cá nhân, không phát tán.

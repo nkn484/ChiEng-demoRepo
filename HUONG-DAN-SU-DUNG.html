@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hướng dẫn sử dụng – Hán ngữ tự học Sơ cấp</title>
+<style>
+/* Layout: one reading column, numbered steps only where order matters; tables for what-needs-internet. */
+:root{
+  --paper:#f5f7f4; --card:#ffffff; --ink:#18211e; --muted:#5b6964; --line:#dbe2de;
+  --jade:#1c6b56; --jade-ink:#ffffff; --jade-soft:#e2efe9; --warn:#8a5a00; --warn-soft:#fbf1dc;
+  --f-ui:"Be Vietnam Pro","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;
+  --f-han:"Noto Sans SC","PingFang SC","Microsoft YaHei","Hiragino Sans GB",sans-serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0f1513; --card:#17201d; --ink:#e6ece9; --muted:#9aaaa3; --line:#2a3632;
+  --jade:#62c3a2; --jade-ink:#06231a; --jade-soft:#1a2c26; --warn:#f2c14e; --warn-soft:#2d2512; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0f1513; --card:#17201d; --ink:#e6ece9; --muted:#9aaaa3; --line:#2a3632;
+  --jade:#62c3a2; --jade-ink:#06231a; --jade-soft:#1a2c26; --warn:#f2c14e; --warn-soft:#2d2512; color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.65 var(--f-ui)}
+main{max-width:760px;margin:0 auto;padding-inline:16px;padding-block:28px 64px}
+h1,h2,h3{line-height:1.25;text-wrap:balance;margin:0}
+h1{font-size:30px;margin-top:6px}
+h2{font-size:21px;margin-top:36px;margin-bottom:10px;padding-top:18px;border-top:1px solid var(--line)}
+h3{font-size:17px;margin-top:18px;margin-bottom:6px}
+p{margin:8px 0}
+.han{font-family:var(--f-han)}
+.top{display:flex;gap:14px;align-items:center}
+.seal{width:52px;height:52px;border-radius:12px;background:var(--jade);color:var(--jade-ink);display:grid;place-items:center;font:700 30px var(--f-han);flex:none}
+.eyebrow{font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--jade)}
+.lead{color:var(--muted);font-size:17px}
+.open{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-top:18px}
+.open ol{margin:8px 0 0;padding-left:22px}
+.open li{margin:6px 0}
+code,kbd{font-family:ui-monospace,Consolas,monospace;font-size:.92em;background:var(--jade-soft);color:var(--jade);padding:1px 6px;border-radius:5px}
+.note{background:var(--warn-soft);color:var(--ink);border-radius:10px;padding:12px 14px;margin:12px 0;font-size:15px}
+.note b{color:var(--warn)}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:8px 0}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.ok{color:var(--jade);font-weight:700}
+.no{color:var(--warn);font-weight:700}
+ul{padding-left:22px}
+li{margin:4px 0}
+.route{counter-reset:s;list-style:none;padding:0}
+.route li{counter-increment:s;display:grid;grid-template-columns:30px 1fr;gap:10px;margin:10px 0}
+.route li::before{content:counter(s);width:26px;height:26px;border-radius:50%;background:var(--jade);color:var(--jade-ink);display:grid;place-items:center;font-weight:700;font-size:14px}
+footer{margin-top:40px;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<main>
+<div class="top"><div class="seal" aria-hidden="true">汉</div><div><div class="eyebrow">Hướng dẫn sử dụng</div><h1>Hán ngữ tự học – Sơ cấp</h1></div></div>
+<p class="lead">Bộ bài giảng tiếng phổ thông Trung Quốc dùng để tự học: 4 quyển, 41 bài (phần nhập môn và 40 bài), kèm module Chuẩn Sơ cấp HSK 3.0. Bài giảng chạy ngay trên trình duyệt, không cần cài đặt.</p>
+
+<section class="open" aria-labelledby="h-open">
+<h3 id="h-open">Mở bài giảng trên máy tính</h3>
+<ol>
+<li>Bộ bài giảng gồm <b>7 file zip</b>, từ <code>Phan1-tren-7-UngDung</code> đến <code>Phan7-tren-7-AmThanh-HSK</code> (phần 2–7 là âm thanh). Giải nén <b>cả 7 file vào cùng một thư mục</b>, ví dụ <code>D:\HocTiengTrung</code>: khi Windows hỏi nơi giải nén (“Extract All…”), nhập cùng một đường dẫn cho cả 7 file. Kết quả là một thư mục duy nhất <code>BaiGiang-TiengTrung-SoCap</code> chứa <code>index.html</code> và các thư mục con <code>audio</code>, <code>data</code>, <code>lib</code>, <code>pics</code>. Không mở trực tiếp bên trong file zip.</li>
+<li>Mở file <code>index.html</code> bằng <b>Google Chrome</b> hoặc <b>Microsoft Edge</b>: chuột phải → <i>Open with / Mở bằng</i> → Chrome hoặc Edge. Firefox cũng dùng được.</li>
+<li>Lần đầu bấm <b>Bấm để nói</b>, trình duyệt hỏi quyền dùng micro: chọn <b>Cho phép</b>.</li>
+<li>Nên tạo dấu trang (bookmark) cho trang này để lần sau mở nhanh.</li>
+</ol>
+</section>
+
+<div class="note"><b>Lưu ý về tiến độ học.</b> Tiến độ, điểm và số sao trò chơi được lưu trong trình duyệt bạn đang dùng. Hãy luôn mở bằng cùng một trình duyệt và không di chuyển thư mục sau khi đã học. Xóa “dữ liệu duyệt web / cookie” sẽ xóa cả tiến độ.</div>
+
+<h2>Cần Internet hay không?</h2>
+<div class="tw"><table>
+<thead><tr><th>Chức năng</th><th>Khi không có mạng</th></tr></thead>
+<tbody>
+<tr><td>Bài khóa, hội thoại, bài nghe (file ghi âm gốc giáo trình)</td><td class="ok">Dùng được</td></tr>
+<tr><td>Nghe từ mới, chữ Hán, âm tiết (giọng người bản ngữ) và câu ví dụ</td><td class="ok">Dùng được</td></tr>
+<tr><td>Ngữ pháp, bài tập, kiểm tra cuối bài, thẻ từ, học tự động, ôn tập</td><td class="ok">Dùng được</td></tr>
+<tr><td>Tập viết chữ Hán theo nét, bảng viết tay</td><td class="ok">Dùng được</td></tr>
+<tr><td>Luyện nói: thu âm, chấm thanh điệu và độ giống giọng mẫu</td><td class="ok">Dùng được</td></tr>
+<tr><td>Góc trò chơi (6 trò chơi mỗi bài), module HSK 3.0, thi thử</td><td class="ok">Dùng được</td></tr>
+<tr><td>Kiểm tra nội dung câu nói bằng nhận dạng giọng nói của trình duyệt</td><td class="no">Cần mạng (Chrome/Edge)</td></tr>
+<tr><td>Phông chữ đẹp hơn (Be Vietnam Pro, Noto Sans SC)</td><td class="no">Cần mạng; không có mạng thì dùng phông của máy</td></tr>
+<tr><td>Chấm và góp ý bằng Claude, trò chuyện nhập vai với Claude</td><td class="no">Chỉ có trong bản trực tuyến trên claude.ai</td></tr>
+</tbody></table></div>
+
+<h2>Dùng trên điện thoại và máy tính bảng</h2>
+<p>Điện thoại và máy tính bảng thường không mở được trang web từ thư mục trong máy. Có hai cách:</p>
+<ul>
+<li><b>Dùng bản trực tuyến</b> trên claude.ai (đường link bài giảng đã gửi kèm). Bản này có thêm chức năng chấm và góp ý bằng Claude.</li>
+<li><b>Tự đưa lên web:</b> tải nguyên thư mục này lên bất kỳ dịch vụ lưu trữ trang web tĩnh nào (ví dụ GitHub Pages hoặc hosting của cơ quan), rồi mở đường link đó trên mọi thiết bị. Thư mục đã được chuẩn bị sẵn để chạy được như vậy, không cần sửa gì.</li>
+</ul>
+
+<h2>Lộ trình học gợi ý cho mỗi bài</h2>
+<ol class="route">
+<li><div><b>Học tự động</b>: xem lướt toàn bài như một bài trình chiếu có tiếng.</div></li>
+<li><div><b>Từ mới</b>: bấm loa để nghe từng từ, sau đó ôn bằng <b>Thẻ từ vựng</b>.</div></li>
+<li><div><b>Bài khóa</b>: nghe cả bài, rồi dùng “Nghe – nói theo từng câu” và “Đóng vai”.</div></li>
+<li><div><b>Ngữ pháp</b>: đọc giải thích, nghe câu ví dụ, làm các bài luyện tập ngay bên dưới.</div></li>
+<li><div><b>Luyện nói – chấm điểm</b>: thu âm từng câu, xem điểm thanh điệu và đường cao độ so với giọng mẫu.</div></li>
+<li><div><b>Luyện viết và tập viết chữ Hán</b> theo thứ tự nét.</div></li>
+<li><div><b>Góc trò chơi</b> ở cuối bài: cố gắng đạt 3 sao ở cả 6 trò.</div></li>
+<li><div><b>Kiểm tra cuối bài</b>: đạt từ 80% trở lên rồi chuyển sang bài sau.</div></li>
+</ol>
+<p>Mỗi ngày nên dành 5–10 phút cho phần <b>Ôn tập ngắt quãng</b> trong module HSK 3.0 để giữ từ vựng lâu dài.</p>
+
+<h2>Khắc phục sự cố</h2>
+<h3>Bấm loa không nghe thấy tiếng</h3>
+<ul>
+<li>Kiểm tra âm lượng máy và tab trình duyệt không bị tắt tiếng.</li>
+<li>Bấm lại một lần. Lần bấm đầu tiên sau khi mở trang đôi khi chỉ dùng để “đánh thức” âm thanh.</li>
+<li>Đảm bảo đã giải nén đủ 7 file vào cùng một chỗ: trong <code>audio</code> phải có đủ 5 thư mục <code>b1</code>, <code>b2</code>, <code>b3</code>, <code>b4</code>, <code>hsk</code>. Thiếu thư mục nào thì quyển đó không có tiếng.</li>
+</ul>
+<h3>Nút “Bấm để nói” không thu âm</h3>
+<ul>
+<li>Bấm vào biểu tượng ổ khóa hoặc micro ở đầu thanh địa chỉ → <b>Micro: Cho phép</b>, rồi tải lại trang (<kbd>F5</kbd>).</li>
+<li>Kiểm tra micro trong cài đặt âm thanh của Windows/macOS, và không có ứng dụng khác (Zoom, Teams…) đang chiếm micro.</li>
+<li>Nếu vẫn không được, ghi âm bằng ứng dụng khác rồi bấm <b>Tải tệp ghi âm</b> (ngay cạnh nút “Bấm để nói”) để chọn file đó; bài giảng vẫn chấm điểm như bình thường.</li>
+</ul>
+<h3>Trang hiển thị trống hoặc thiếu chữ Hán</h3>
+<ul>
+<li>Dùng Chrome hoặc Edge bản mới. Safari trên máy Mac có thể chặn đọc file trong thư mục; hãy dùng Chrome.</li>
+<li>Không đổi tên hay xóa các file trong thư mục <code>data</code>.</li>
+</ul>
+
+<h2>Nội dung và bản quyền</h2>
+<ul>
+<li>Bài khóa và file nghe gốc thuộc bộ giáo trình bạn cung cấp; chỉ dùng cho mục đích tự học cá nhân, không phát tán.</li>
+<li>Giọng đọc âm tiết, từ và chữ: ghi âm người bản ngữ từ dự án audio-cmn (giấy phép CC BY-SA). Câu ví dụ: giọng tổng hợp chuẩn phát thanh viên tiếng phổ thông, đọc theo pinyin của giáo trình.</li>
+<li>Dữ liệu nét chữ: Make Me a Hanzi; công cụ tập viết: Hanzi Writer (giấy phép MIT).</li>
+<li>Danh mục tài liệu tham khảo đầy đủ nằm trong mục <b>Tài liệu tham khảo</b> của module HSK 3.0.</li>
+</ul>
+<footer>Phiên bản đóng gói ngày 4/10/2026 · Sơ cấp, Quyển 1–4.</footer>
+</main>
+</body>
+</html>
