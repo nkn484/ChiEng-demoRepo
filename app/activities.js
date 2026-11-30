@@ -4,15 +4,20 @@
 function assessRef(text,py,buf){const c=TTSM[ttsKey(text)];if(!c)return Promise.resolve(null);const m=/audio\/([^/]+)\/(.+)\.mp3$/.exec(c.url);if(!m)return Promise.resolve(null);
   return assess(m[1],{zh:text,py:py||'',track:m[2]},[c.t0,c.t1],buf).catch(()=>null)}
 /* one-shot dictation into a text box (browser speech recognition); hides the button when unsupported */
+let activeDictation=null;
+function stopDictation(){try{activeDictation?.stop()}catch(e){}}
+window.addEventListener('pagehide',stopDictation);
 function dictateBtn(onText,onErr){const b=h(`<button class="btn sm mic-d" type="button" aria-label="Nói để nhập">${IC.mic}<span>Nói</span></button>`);
   if(!SRC){b.hidden=true;return b}
   b.onclick=()=>{if(b._r){try{b._r.stop()}catch(e){}return}
+    if(!recogOn()&&!confirm('Trình duyệt có thể gửi âm thanh tới dịch vụ nhận dạng. Dùng nhận dạng giọng nói cho lần nhập này?'))return;
+    stopDictation();
     let r;try{r=new SRC()}catch(e){b.hidden=true;return}
-    r.lang='zh-CN';r.interimResults=true;r.continuous=false;r.maxAlternatives=1;b._r=r;b.classList.add('recording');b.querySelector('span').textContent='Đang nghe…';
+    r.lang='zh-CN';r.interimResults=true;r.continuous=false;r.maxAlternatives=1;activeDictation=r;b._r=r;b.classList.add('recording');b.querySelector('span').textContent='Đang nghe…';
     r.onresult=e=>{let t='';for(const x of e.results)t+=x[0].transcript;onText(t)};
     r.onerror=e=>{onErr&&onErr(e.error==='not-allowed'||e.error==='service-not-allowed'?'Trình duyệt chưa cho phép nhận dạng giọng nói – hãy gõ bằng bàn phím.':e.error==='no-speech'?'Chưa nghe thấy gì, hãy thử lại.':'Không nhận dạng được ('+e.error+').')};
-    r.onend=()=>{b._r=null;b.classList.remove('recording');b.querySelector('span').textContent='Nói'};
-    try{r.start()}catch(e){b._r=null;b.classList.remove('recording')}};
+    r.onend=()=>{if(activeDictation===r)activeDictation=null;b._r=null;b.classList.remove('recording');b.querySelector('span').textContent='Nói'};
+    try{r.start()}catch(e){if(activeDictation===r)activeDictation=null;b._r=null;b.classList.remove('recording')}};
   return b}
 const isTpl=l=>/_{2,}|…|\.{3}|（\s*）/.test(l.zh||'');
 const tplClean=t=>String(t||'').replace(/_{2,}|（\s*）/g,'…');
@@ -59,7 +64,7 @@ R.speak=(b,bi)=>{
   tabs.forEach(t=>t.onclick=()=>{tabs.forEach(x=>x.setAttribute('aria-pressed',x===t));panes.forEach(p=>p.hidden=p.dataset.p!==t.dataset.t);build(t.dataset.t);stopAll()});
   build(T[0][0]);return el;
 };
-let ACT_TOK=0;function stopAll(){ACT_TOK++;try{stopTA();A.pause();speechSynthesis.cancel()}catch(e){}}
+let ACT_TOK=0;function stopAll(){ACT_TOK++;stopAudio()}
 /* 🎧 model dialogs, read line by line */
 function paneModel(pane,{dls}){
   pane.innerHTML=`<p class="note">Nghe mẫu từng câu (bấm 🔊) hoặc cả đoạn. Dòng có dấu “…” là <b>khung câu</b>: hãy tự thay bằng thông tin của bạn rồi nói to.</p>`+dls.map((d,di)=>`<div class="actd"><div class="tools"><button class="btn sm pri" data-pl="${di}">${IC.play}Nghe cả đoạn ${dls.length>1?di+1:''}</button></div><div class="dl">${d.map((l,i)=>`<div class="ln ${isTpl(l)?'tpl':''}" data-i="${i}" style="cursor:default"><span class="sp">${esc(l.s||'')}</span><div><div class="py xp">${esc(l.py||'')}</div><div class="zh">${esc(tplClean(l.zh))}</div>${l.vi?`<div class="vi xv">${esc(l.vi)}</div>`:''}${isTpl(l)?'<div class="note">↳ khung câu – tự điền rồi nói</div>':''}</div>${ttsBtn(l.zh.replace(/_+|（\s*）/g,''))}</div>`).join('')}</div></div>`).join('');
@@ -106,7 +111,7 @@ function paneRole(pane,{roleD,report}){
       await myTurn(r,my);await sleep(300)}
     if(my!==ACT_TOK)return;rows.forEach(x=>x.row.classList.remove('hl'));const avg=scores.length?scores.reduce((a,c)=>a+c,0)/scores.length:0;
     coach.innerHTML='Hoàn thành! Đổi vai hoặc giảm mức gợi ý để luyện khó hơn.';res.hidden=false;res.className='result '+(avg>=80?'good':avg>=50?'mid':'low');res.textContent=`Điểm nhập vai: ${Math.round(avg)}/100 (${scores.length} câu của bạn)`;report(avg)};
-  pane.querySelector('[data-k=stop]').onclick=()=>{stopAll();MIC.busy&&0;coach.hidden=true;rows.forEach(x=>x.row.classList.remove('hl'))};
+  pane.querySelector('[data-k=stop]').onclick=()=>{stopAll();coach.hidden=true;rows.forEach(x=>x.row.classList.remove('hl'))};
   sd.onchange=render;sr.onchange=render;sh.onchange=render;render();
 }
 /* 🧩 put the lines of a dialog back in order */

@@ -6,6 +6,8 @@ CREATE TABLE IF NOT EXISTS identity_profiles (
   revoked_before bigint NOT NULL DEFAULT 0
 );
 
+ALTER TABLE identity_profiles ADD COLUMN IF NOT EXISTS reset_until bigint NOT NULL DEFAULT 0;
+
 CREATE TABLE IF NOT EXISTS identity_sessions (
   token_hash text PRIMARY KEY,
   user_id uuid NOT NULL REFERENCES identity_profiles(user_id) ON DELETE CASCADE,

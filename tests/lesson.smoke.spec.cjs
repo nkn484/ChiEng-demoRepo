@@ -78,3 +78,27 @@ test('keeps direct loading and old navigation with the fallback flag', async ({ 
   await expect(page.getByRole('heading', { name: '蓝色的车' })).toBeVisible();
   await expect(page).toHaveURL(/index\.html\?legacy=1$/);
 });
+
+test('legacy preferences and a host AI SDK do not grant consent', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('hanyu.prefs', JSON.stringify({ py: true, vi: true, recog: true }));
+    window.SpeechRecognition = class {
+      start() { window.recognitionStarts = (window.recognitionStarts || 0) + 1; }
+      stop() {}
+    };
+    window.claude = { use() { window.legacyAiCalls = (window.legacyAiCalls || 0) + 1; } };
+  });
+  await page.goto('/index.html');
+  await expect(page.getByRole('button', { name: /Chiếc xe màu xanh/ })).toBeVisible();
+  expect(await page.evaluate(() => ({
+    prompted: Boolean(window.legacyAiCalls),
+    recognized: Boolean(startRecog()),
+    count: window.recognitionStarts || 0,
+  }))).toEqual({ prompted: false, recognized: false, count: 0 });
+
+  expect(await page.evaluate(() => {
+    prefs.recognitionConsent = true;
+    startRecog()?.stop();
+    return window.recognitionStarts;
+  })).toBe(1);
+});

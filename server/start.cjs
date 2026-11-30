@@ -15,7 +15,17 @@ async function start() {
   }
   const key = Buffer.from(SESSION_TOKEN_KEY, 'base64');
   const origin = new URL(APP_ORIGIN);
-  const local = origin.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(origin.hostname);
+  const loopback = ['127.0.0.1', 'localhost', '::1', '[::1]'];
+  const local = origin.protocol === 'http:' && loopback.includes(origin.hostname) && loopback.includes(BIND_ADDRESS);
+  const database = new URL(DATABASE_URL);
+  const sslModes = database.searchParams.getAll('sslmode');
+  if (!['postgres:', 'postgresql:'].includes(database.protocol) || !database.hostname ||
+      database.searchParams.has('host') || process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0') {
+    throw new Error('Unsafe PostgreSQL or TLS configuration');
+  }
+  if (!loopback.includes(database.hostname) && (sslModes.length !== 1 || sslModes[0] !== 'verify-full')) {
+    throw new Error('Remote PostgreSQL requires sslmode=verify-full');
+  }
   if (key.length !== 32 || new URL(SUPABASE_URL).protocol !== 'https:' ||
       origin.origin !== APP_ORIGIN || !(local || origin.protocol === 'https:')) {
     throw new Error('Identity configuration is invalid');

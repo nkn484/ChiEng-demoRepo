@@ -3,7 +3,7 @@
 /* cache-busting for data files (audio sprites have content-hash names) */
 const BUILD='20261004c';{const _f=window.fetch.bind(window);window.fetch=(u,o)=>_f(typeof u==='string'&&/^data\//.test(u)?u+(u.includes('?')?'&':'?')+'v='+BUILD:u,o)}
 /* OFFLINE-START */
-const IS_FILE=location.protocol==='file:',IS_PKG=IS_FILE||!!window.__PKG;
+const IS_FILE=location.protocol==='file:',IS_PKG=IS_FILE||document.querySelector('meta[name="chieng-package"]')?.content==='static';
 if(IS_PKG){const _f2=window.fetch.bind(window);const _ld={};window.__HD=window.__HD||{};
   window.fetch=(u,o)=>{const m=typeof u==='string'&&/^data\/([\w\-]+)\.json/.exec(u);if(!m)return _f2(u,o);const k=m[1];
     if(!_ld[k])_ld[k]=new Promise((res,rej)=>{if(window.__HD[k]!==undefined){res();return}const sc=document.createElement('script');sc.src=`data/js/${k}.js?v=${BUILD}`;sc.onload=()=>res();sc.onerror=()=>{delete _ld[k];rej(new TypeError('missing '+k))};document.head.appendChild(sc)});

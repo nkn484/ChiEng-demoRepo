@@ -28,6 +28,7 @@ function json(response, status, payload, headers) {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
+    'Cross-Origin-Resource-Policy': 'same-origin',
     ...headers,
   });
   response.end(JSON.stringify(payload));
@@ -158,10 +159,21 @@ function createAccounts({ store, provider, origin, trustedProxyIp, now = Date.no
         return json(response, 202, { ok: true });
       }
       if (path === '/api/auth/reset') {
-        const result = await provider.reset(email, codeOf(data.code), passwordOf(data.password));
-        await store.revokeUser(result.userId, now());
-        if (result.providerRevocationFailed) console.error('Provider session revocation failed after password reset');
-        return json(response, 200, { ok: true }, { 'Set-Cookie': cookie('', 0) });
+        const code = codeOf(data.code);
+        const password = passwordOf(data.password);
+        const recovery = await provider.recover(email, code);
+        // Commit local revocation before the provider mutates the password. The
+        // timed guard covers in-flight sign-ins and a failure after the mutation.
+        const deadline = await store.beginPasswordReset(recovery.userId, now());
+        if (deadline === null) throw new RequestError(409, 'Đang xử lý một yêu cầu đặt lại mật khẩu.');
+        await recovery.changePassword(password);
+        try {
+          await recovery.revokeProviderSessions();
+        } catch {
+          console.error('Provider session revocation failed after password reset');
+        }
+        await store.finishPasswordReset(recovery.userId, deadline, now());
+        return json(response, 200, { ok: true });
       }
 
       const session = path === '/api/auth/confirm'
@@ -169,7 +181,7 @@ function createAccounts({ store, provider, origin, trustedProxyIp, now = Date.no
         : await provider.signIn(email, passwordOf(data.password, 1));
       const newToken = randomBytes(32).toString('base64url');
       const expiresAt = now() + sessionLifetime * 1000;
-      if (!await store.createSession(newToken, session, expiresAt, startedAt)) throw denied();
+      if (!await store.createSession(newToken, session, expiresAt, startedAt, now())) throw denied();
       if (token) await store.deleteSession(token);
       const profile = await store.profile(session.userId);
       return json(response, 200, { user: { email: session.email, ...profile } }, {

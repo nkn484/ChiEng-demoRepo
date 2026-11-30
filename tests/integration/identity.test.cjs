@@ -97,7 +97,15 @@ test('identity through PostgreSQL, Supabase Auth and SMTP', async (t) => {
   const second = await account(secondEmail);
 
   await t.test('guest can learn and confirmed accounts have distinct sessions', async () => {
-    assert.equal((await fetch(origin + '/index.html')).status, 200);
+    const guestPage = await fetch(origin + '/index.html');
+    assert.equal(guestPage.status, 200);
+    assert.match(guestPage.headers.get('content-security-policy'), /script-src 'self';/);
+    assert.match(guestPage.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+    assert.equal(guestPage.headers.get('x-frame-options'), 'DENY');
+    assert.equal((await fetch(origin + '/data/js/pitch-b1.js')).status, 404);
+    const status = await request('/api/auth/status');
+    assert.equal(status.response.headers.get('cache-control'), 'no-store');
+    assert.equal(status.response.headers.get('cross-origin-resource-policy'), 'same-origin');
     assert.equal((await request('/api/profile')).response.status, 401);
     assert.deepEqual((await request('/api/auth/status')).content, { user: null });
     assert.notEqual(first.cookie, second.cookie);
@@ -145,6 +153,11 @@ test('identity through PostgreSQL, Supabase Auth and SMTP', async (t) => {
     assert.equal(unknown.response.status, forgot.response.status);
     assert.deepEqual(unknown.content, forgot.content);
     const mail = await mailCode(firstEmail, first.mailId);
+    const wrongPurpose = await request('/api/auth/confirm', {
+      method: 'POST', payload: { email: firstEmail, code: mail.code },
+    });
+    assert.equal(wrongPurpose.response.status, 401);
+    assert.equal(wrongPurpose.cookie, undefined);
     const reset = await request('/api/auth/reset', {
       method: 'POST', payload: { email: firstEmail, code: mail.code, password: newPassword },
     });
@@ -154,6 +167,36 @@ test('identity through PostgreSQL, Supabase Auth and SMTP', async (t) => {
       method: 'POST', payload: { email: firstEmail, password },
     });
     assert.equal(oldCredential.response.status, 401);
+  });
+
+  await t.test('provider-side change with interrupted finalization still revokes local sessions', async () => {
+    const existing = await request('/api/auth/sign-in', {
+      method: 'POST', payload: { email: secondEmail, password },
+    });
+    assert.equal(existing.response.status, 200);
+    const forgot = await request('/api/auth/forgot', { method: 'POST', payload: { email: secondEmail } });
+    assert.equal(forgot.response.status, 202);
+    const mail = await mailCode(secondEmail, second.mailId);
+    const finish = store.finishPasswordReset;
+    store.finishPasswordReset = async () => { throw new Error('Simulated write interruption'); };
+    try {
+      const reset = await request('/api/auth/reset', {
+        method: 'POST', payload: { email: secondEmail, code: mail.code, password: newPassword },
+      });
+      assert.equal(reset.response.status, 503);
+      assert.equal((await request('/api/profile', { cookie: existing.cookie })).response.status, 401);
+      const duringReset = await request('/api/auth/sign-in', {
+        method: 'POST', payload: { email: secondEmail, password: newPassword },
+      });
+      assert.equal(duringReset.response.status, 401);
+      await pool.query('UPDATE identity_profiles SET reset_until = 0 WHERE reset_until > 0');
+      const afterReset = await request('/api/auth/sign-in', {
+        method: 'POST', payload: { email: secondEmail, password: newPassword },
+      });
+      assert.equal(afterReset.response.status, 200);
+    } finally {
+      store.finishPasswordReset = finish;
+    }
   });
 
   await t.test('failed sign-in attempts are throttled per normalized email', async () => {
@@ -182,6 +225,7 @@ test('identity through PostgreSQL, Supabase Auth and SMTP', async (t) => {
         body: JSON.stringify({ email: firstEmail, password: newPassword }),
       });
       assert.equal(result.status, 200);
+      assert.match(result.headers.get('strict-transport-security'), /max-age=31536000/);
       assert.match(result.headers.get('set-cookie'), /^__Host-chieng_session=.*; Path=\/; HttpOnly; SameSite=Lax; Max-Age=\d+; Secure$/);
     } finally {
       await new Promise((resolve) => secureApp.close(resolve));

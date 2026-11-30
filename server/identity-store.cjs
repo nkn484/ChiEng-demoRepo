@@ -46,15 +46,15 @@ function createIdentityStore(pool, key) {
       });
     },
 
-    async createSession(token, session, expiresAt, authStartedAt) {
+    async createSession(token, session, expiresAt, authStartedAt, now) {
       const hash = tokenHash(token);
       return transaction(async (client) => {
         await ensureProfile(client, session.userId);
         const { rows: [profile] } = await client.query(
-          'SELECT revoked_before FROM identity_profiles WHERE user_id = $1 FOR UPDATE',
+          'SELECT revoked_before, reset_until FROM identity_profiles WHERE user_id = $1 FOR UPDATE',
           [session.userId],
         );
-        if (Number(profile.revoked_before) >= authStartedAt) return false;
+        if (Number(profile.revoked_before) >= authStartedAt || Number(profile.reset_until) > now) return false;
         await client.query(`INSERT INTO identity_sessions
           (token_hash, user_id, email, refresh_token, refresh_after, expires_at) VALUES ($1,$2,$3,$4,$5,$6)`,
         [hash, session.userId, session.email, encrypt(session.refreshToken, hash), session.expiresAt, expiresAt]);
@@ -92,13 +92,22 @@ function createIdentityStore(pool, key) {
       await pool.query('DELETE FROM identity_sessions WHERE token_hash = $1', [tokenHash(token)]);
     },
 
-    async revokeUser(userId, now) {
-      await transaction(async (client) => {
+    async beginPasswordReset(userId, now) {
+      const deadline = now + 5 * 60 * 1000;
+      return transaction(async (client) => {
         await ensureProfile(client, userId);
-        await client.query(`UPDATE identity_profiles SET revoked_before = GREATEST(revoked_before, $2)
-          WHERE user_id = $1`, [userId, now]);
+        const result = await client.query(`UPDATE identity_profiles
+          SET revoked_before = GREATEST(revoked_before, $2), reset_until = $3
+          WHERE user_id = $1 AND reset_until <= $2`, [userId, now, deadline]);
+        if (!result.rowCount) return null;
         await client.query('DELETE FROM identity_sessions WHERE user_id = $1', [userId]);
+        return deadline;
       });
+    },
+
+    async finishPasswordReset(userId, deadline, now) {
+      await pool.query(`UPDATE identity_profiles SET revoked_before = GREATEST(revoked_before, $3),
+        reset_until = 0 WHERE user_id = $1 AND reset_until = $2`, [userId, deadline, now]);
     },
 
     async profile(userId, settings) {

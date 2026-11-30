@@ -11,7 +11,7 @@ function createProvider(url, key) {
       persistSession: false,
       detectSessionInUrl: false,
       storageKey: 'chieng-backend-auth',
-      fetch: (input, options) => fetch(input, { ...options, signal: AbortSignal.timeout(8000) }),
+      fetch: (input, options) => fetch(input, { ...options, redirect: 'error', signal: AbortSignal.timeout(8000) }),
     });
   }
 
@@ -42,7 +42,7 @@ function createProvider(url, key) {
       checked(await createAuth().signUp({ email, password }));
     },
     async confirm(email, token) {
-      return session(await createAuth().verifyOtp({ email, token, type: 'email' }));
+      return session(await createAuth().verifyOtp({ email, token, type: 'signup' }));
     },
     async signIn(email, password) {
       return session(await createAuth().signInWithPassword({ email, password }));
@@ -53,13 +53,19 @@ function createProvider(url, key) {
     async requestReset(email) {
       checked(await createAuth().resetPasswordForEmail(email));
     },
-    async reset(email, token, password) {
+    async recover(email, token) {
       const auth = createAuth();
       const { user } = checked(await auth.verifyOtp({ email, token, type: 'recovery' }));
-      checked(await auth.updateUser({ password }));
-      // Revoke the provider's refresh sessions. ChiEng also revokes its own sessions.
-      const { error } = await auth.signOut({ scope: 'global' });
-      return { userId: user.id, providerRevocationFailed: Boolean(error) };
+      return {
+        userId: user.id,
+        async changePassword(password) {
+          checked(await auth.updateUser({ password }));
+        },
+        async revokeProviderSessions() {
+          const { error } = await auth.signOut({ scope: 'global' });
+          if (error) throw new Error('Provider session revocation failed');
+        },
+      };
     },
   };
 }

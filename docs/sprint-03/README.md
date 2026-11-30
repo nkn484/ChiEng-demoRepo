@@ -12,7 +12,7 @@ Backend ChiEng dùng Supabase Auth cho xác nhận email, đăng nhập và khô
 | `POST /api/auth/forgot`, `POST /api/auth/reset` | Yêu cầu mã khôi phục, đổi mật khẩu và thu hồi các phiên cũ. |
 | `GET /api/profile`, `PATCH /api/profile` | Đọc và cập nhật tên hiển thị, múi giờ và số phút mục tiêu. Server lấy tài khoản từ phiên. |
 
-Cookie chỉ mang mã ngẫu nhiên của phiên và hết hạn sau tối đa bảy ngày. Cookie có HttpOnly và SameSite=Lax. Với HTTPS, cookie dùng tiền tố `__Host-` và Secure. Backend lưu hash của mã cookie và mã hóa refresh token provider. PostgreSQL khóa bản ghi trong lần làm mới phiên để các yêu cầu đồng thời dùng cùng kết quả. Các yêu cầu ghi kiểm tra Origin, còn các điểm xác thực công khai giới hạn theo địa chỉ kết nối và email đã chuẩn hóa. Nhánh khôi phục mật khẩu thu hồi phiên ChiEng sau khi đổi mật khẩu. Giá trị mã, mật khẩu và refresh token nằm ngoài log ứng dụng. [Backend](../../server/accounts.cjs) · [Lưu phiên và hồ sơ](../../server/identity-store.cjs)
+Cookie chỉ mang mã ngẫu nhiên của phiên và hết hạn sau tối đa bảy ngày. Cookie có HttpOnly và SameSite=Lax. Với HTTPS, cookie dùng tiền tố `__Host-` và Secure. Backend lưu hash của mã cookie và mã hóa refresh token provider. PostgreSQL khóa bản ghi trong lần làm mới phiên để các yêu cầu đồng thời dùng cùng kết quả. Các yêu cầu ghi kiểm tra Origin, còn các điểm xác thực công khai giới hạn theo địa chỉ kết nối và email đã chuẩn hóa. Luồng khôi phục thu hồi phiên ChiEng trước khi đổi mật khẩu, chặn đăng nhập song song và tiến hành thu hồi phiên tại Supabase. Giá trị mã, mật khẩu và refresh token nằm ngoài log ứng dụng. [Backend](../../server/accounts.cjs) · [Lưu phiên và hồ sơ](../../server/identity-store.cjs)
 
 ## Chạy tích hợp và staging
 
@@ -32,11 +32,22 @@ Commit `1797866` đã qua GitHub Actions. Job chạy lint, ba unit test routing,
 Để chạy với Supabase Auth được quản lý, bật xác nhận email và dùng mailer có SMTP hoạt động. Đặt mẫu **Confirm signup** và **Reset password** để gửi mã `{{ .Token }}`, trùng với cách website yêu cầu nhập mã. Cấu hình site URL đúng origin. Backend dùng các biến sau:
 
 - `SUPABASE_URL` và `SUPABASE_PUBLISHABLE_KEY` của dự án.
-- `DATABASE_URL` kết nối PostgreSQL của ứng dụng. Dùng TLS xác minh chứng thư khi kết nối máy chủ từ xa. Backend áp dụng migration khi khởi động.
+- `DATABASE_URL` kết nối PostgreSQL của ứng dụng. Backend yêu cầu `sslmode=verify-full` cho kết nối PostgreSQL ngoài loopback. Backend áp dụng migration khi khởi động.
 - `SESSION_TOKEN_KEY` là 32 byte ngẫu nhiên mã hóa Base64. Dùng cùng giá trị bí mật giữa các instance. Quay vòng khóa cần thu hồi các phiên đang lưu bằng khóa cũ.
 - `APP_ORIGIN` là HTTPS origin của website, hoặc HTTP loopback cho phát triển. `PORT` mặc định là 3000, `BIND_ADDRESS` mặc định là 127.0.0.1. Với reverse proxy, nếu cấu hình `TRUST_PROXY_IP`, proxy phải ghi đè header `X-Real-IP` bằng địa chỉ nguồn đã xác minh. Khi bỏ cấu hình này, backend giới hạn theo địa chỉ kết nối trực tiếp.
 
 Chạy `npm run build` rồi `npm start`. Môi trường Supabase/SMTP được quản lý và TLS ở địa chỉ triển khai chưa được xác nhận trong lần kiểm thử này. Kết quả hiện có dùng các dịch vụ tích hợp cục bộ.
+
+## Rà soát bảo mật Sprint 2–3
+
+| Phạm vi | Thay đổi và bằng chứng |
+|---|---|
+| Mã xác thực và khôi phục | Tách OTP xác nhận đăng ký khỏi OTP khôi phục. Kiểm thử trên GoTrue xác nhận mã khôi phục bị từ chối ở bước xác nhận đăng ký và vẫn dùng được đúng mục đích. Thêm kiểm thử mất bước ghi cuối sau khi mật khẩu đổi. Phiên cũ vẫn bị thu hồi và đăng nhập tạm khóa tối đa 5 phút nếu bước hoàn tất thất bại. |
+| Preview và phản hồi HTTP | Build dựng mới thư mục preview để loại tệp cũ, dùng fixture tự tạo và bỏ liên kết phông chữ bên ngoài khỏi preview. CSP giới hạn script và kết nối ứng dụng theo origin. Runtime tài khoản cấm nhúng trang, gửi HSTS khi cấu hình HTTPS và thêm `no-store` cho phản hồi danh tính. |
+| Mic, nhận dạng và AI | Nhận dạng mặc định tắt, bỏ qua lựa chọn cũ chưa ghi nhận đồng ý. Người học bật sau thông báo hoặc đồng ý khi dùng nút nhập bằng giọng nói. Chromium với thiết bị giả xác nhận track mic dừng khi điều hướng. Website chờ gateway AI backend theo D05. |
+| CI và thư viện | Pin GitHub Actions theo commit, ảnh container theo digest, tắt lưu credential checkout và chạy `npm audit`. Kết quả audit tại thời điểm rà soát báo 0 cảnh báo từ lockfile. Đã đối chiếu Hanzi Writer 3.7.3 trong repo với tệp của gói npm chính thức. |
+
+Các kiểm tra trên áp dụng cho mã, CI và môi trường tích hợp. Cần xác nhận chính sách Supabase, cấu hình SMTP, TLS và giới hạn yêu cầu ở reverse proxy của môi trường thật trước pilot. Phiên local kiểm tra thay đổi từ provider ở mốc refresh, nên thu hồi từ ngoài ChiEng có thể có độ trễ. Tiến độ vẫn cục bộ theo trình duyệt và sẽ chuyển sang phạm vi tài khoản ở Sprint 4.
 
 ## Bàn giao Sprint 4 · Nhập tiến độ khách
 

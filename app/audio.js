@@ -68,4 +68,4 @@ $('#a-play').onclick=()=>{if(A.paused){segEnd=null;A.play().catch(()=>{})}else A
 $('#a-seek').oninput=e=>{if(A.duration){segEnd=null;A.currentTime=e.target.value/1000*A.duration}};
 $('#a-rate').onclick=()=>{rateI=(rateI+1)%RATES.length;A.playbackRate=RATES[rateI];$('#a-rate').textContent=RATES[rateI]+'×'};
 $('#a-loop').onclick=e=>{A.loop=!A.loop;e.target.setAttribute('aria-pressed',A.loop)};
-function stopAudio(){A.pause();segEnd=null;onSegEnd=null;endCb=null;stopTA();try{speechSynthesis.cancel()}catch(e){}}
+function stopAudio(){stopActiveRecording();stopDictation();A.pause();segEnd=null;onSegEnd=null;endCb=null;stopTA();try{speechSynthesis.cancel()}catch(e){}}

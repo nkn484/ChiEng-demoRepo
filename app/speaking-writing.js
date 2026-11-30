@@ -4,8 +4,9 @@
    PRACTICE: speaking (record + tone analysis) and writing (dictation,
    translation, composition, handwriting photo) with feedback.
    ===================================================================== */
-let SAMPLE=null,SAMPLE_IMG=null;
-(async()=>{try{if(window.claude&&claude.use){SAMPLE=await claude.use('sample');if(SAMPLE){const l=await SAMPLE.limits().catch(()=>null);SAMPLE_IMG=l&&l.images?l.images:null}document.body.classList.toggle('has-ai',!!SAMPLE)}}catch(e){SAMPLE=null}})();
+// The static app keeps AI controls disabled until a backend gateway is available.
+let SAMPLE=null;
+const SAMPLE_IMG=null;
 function aiErr(e){const c=e&&e.code;if(c==='not_granted'||c==='sampling_disabled'||c==='not_declared'||c==='capability_disabled'){SAMPLE=null;document.body.classList.remove('has-ai');return 'Chức năng chấm bằng Claude chưa được cho phép trong lần mở này. Bạn vẫn dùng được phần chấm tự động.'}if(c==='rate_limited')return 'Đã gửi quá nhiều yêu cầu. Hãy chờ một lát rồi bấm lại.';if(c==='session_expired')return 'Phiên đăng nhập đã hết hạn, hãy đăng nhập lại Claude.';if(c==='cancelled')return '';if(c==='image_rejected')return 'Ảnh không đọc được hoặc quá lớn. Hãy chụp lại (JPG/PNG) rồi gửi.';if(c==='images_unavailable')return 'Chấm ảnh chưa dùng được trong lần mở này.';return 'Chưa nhận được góp ý (lỗi kết nối). Hãy bấm lại sau.'}
 
 /* ---------- pinyin → tones ---------- */
@@ -144,7 +145,7 @@ function feedbackText(R){const out=[];
   return out}
 
 /* ---------- live microphone (raw PCM, silence auto-stop) + file fallback ---------- */
-const MIC={stream:null,ok:!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)&&micPolicy()!==false,err:'',busy:null,idle:0};
+const MIC={ok:!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)&&micPolicy()!==false,err:'',busy:false,stop:null};
 /* claude.ai shows the page inside a frame; some frames are not allowed to use the microphone */
 function micPolicy(){try{const p=document.permissionsPolicy||document.featurePolicy;if(p&&p.allowsFeature)return p.allowsFeature('microphone')}catch(e){}return null}
 const IN_FRAME=(()=>{try{return window.top!==window}catch(e){return true}})();
@@ -152,11 +153,10 @@ function standaloneUrl(bi){let u='';try{if(/^https?:/.test(location.href))u=loca
   if(!u)return '';u=u.split('#')[0];if(S.lesson&&S.book!=null)u+=`#/${S.book}/${S.li}`+(bi!=null?`/${bi}`:'');return u}
 async function micStream(){
   if(micPolicy()===false){const e=new Error('policy');e.name='PolicyBlocked';throw e}
-  if(MIC.stream&&MIC.stream.getAudioTracks().some(t=>t.readyState==='live'))return MIC.stream;
-  MIC.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}});
-  return MIC.stream;
+  return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}});
 }
-function releaseMicSoon(){clearTimeout(MIC.idle);MIC.idle=setTimeout(()=>{if(MIC.stream&&!MIC.busy){MIC.stream.getTracks().forEach(t=>t.stop());MIC.stream=null}},90000)}
+function stopActiveRecording(){try{MIC.stop?.()}catch(e){}}
+window.addEventListener('pagehide',stopActiveRecording);
 function micErrText(e){const n=e&&e.name||'';
   if(n==='PolicyBlocked'||(IN_FRAME&&(n==='NotAllowedError'||n==='SecurityError')))return 'Khung hiển thị bài giảng trong ứng dụng Claude không được phép dùng micro. Hãy bấm “Mở bài giảng ở tab riêng” (micro dùng được ngay), hoặc “Ghi âm bằng máy” rồi máy sẽ chấm điểm như bình thường.';
   if(n==='NotAllowedError'||n==='SecurityError')return 'Micro đang bị chặn. Hãy bấm biểu tượng ổ khóa / micro trên thanh địa chỉ, chọn “Cho phép” micro rồi bấm lại. Nếu trang vẫn không được dùng micro, hãy dùng nút “Tải tệp ghi âm”.';
@@ -165,7 +165,7 @@ function micErrText(e){const n=e&&e.name||'';
 /* optional content check: browser speech recognition (Chrome/Edge/Safari). Runs alongside the recording; silently absent elsewhere. */
 const SRC=window.SpeechRecognition||window.webkitSpeechRecognition;
 const MOBILE=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
-const recogOn=()=>!!SRC&&(prefs.recog==null?!MOBILE:prefs.recog);
+const recogOn=()=>!!SRC&&prefs.recognitionConsent===true;
 function startRecog(){if(!recogOn())return null;let rec,out=null,fin;const p=new Promise(r=>fin=r);
   try{rec=new SRC();rec.lang='zh-CN';rec.interimResults=false;rec.continuous=true;rec.maxAlternatives=4;
     rec.onresult=e=>{const alts=[];for(const r of e.results){const a=[...r].map(x=>x.transcript);alts.push(a)}out=alts};
@@ -185,22 +185,68 @@ function applyContent(R,target,alts){const c=contentScore(target,alts);if(!c)ret
   R.total=Math.round(R.total*0.6+c.score*0.4);if(c.score<50)R.total=Math.min(R.total,c.score+10);return R}
 /* record until the speaker stops (≈1 s of silence after speech) or maxSec; returns AudioBuffer */
 async function recordLive({maxSec=14,onLevel,onState,signal}={}){
-  const stream=await micStream();const ctx=AC();await ctx.resume();
-  const src=ctx.createMediaStreamSource(stream);const proc=ctx.createScriptProcessor(2048,1,1);const mute=ctx.createGain();mute.gain.value=0;
-  const chunks=[];let n=0,started=false,silent=0,noise=0,frames=0,done=false;const sr=ctx.sampleRate;
-  MIC.busy=true;clearTimeout(MIC.idle);
-  return await new Promise((resolve,reject)=>{
-    const finish=()=>{if(done)return;done=true;try{src.disconnect();proc.disconnect();mute.disconnect()}catch(e){}MIC.busy=null;releaseMicSoon();
-      const len=chunks.reduce((a,c)=>a+c.length,0);const buf=ctx.createBuffer(1,Math.max(1,len),sr);const d=buf.getChannelData(0);let o=0;chunks.forEach(c=>{d.set(c,o);o+=c.length});resolve({buf,spoke:started})};
-    proc.onaudioprocess=ev=>{if(done)return;const x=ev.inputBuffer.getChannelData(0);chunks.push(new Float32Array(x));n+=x.length;
-      let e=0;for(let i=0;i<x.length;i++)e+=x[i]*x[i];const r=Math.sqrt(e/x.length);frames++;
-      if(frames<=6){noise=Math.max(noise,r)}const thr=Math.max(0.012,noise*2.5);
-      onLevel&&onLevel(Math.min(1,r/0.25),n/sr);
-      if(r>thr){if(!started){started=true;onState&&onState('speaking')}silent=0}else if(started){silent+=x.length/sr}
-      if((started&&silent>1.1)||n/sr>maxSec||(!started&&n/sr>6))finish()};
-    if(signal)signal.stop=finish;
-    src.connect(proc);proc.connect(mute);mute.connect(ctx.destination);onState&&onState('listening');
-  });
+  if(MIC.busy)throw new Error('Microphone is already recording');
+  let stream,finishCapture,cancelled=false;
+  const stop=()=>{cancelled=true;finishCapture?.()};
+  MIC.busy=true;
+  MIC.stop=stop;
+  if(signal)signal.stop=stop;
+
+  try{
+    stream=await micStream();
+    const ctx=AC();
+    const sr=ctx.sampleRate;
+    if(!cancelled)await ctx.resume();
+    if(cancelled)return {buf:ctx.createBuffer(1,1,sr),spoke:false};
+    const src=ctx.createMediaStreamSource(stream);
+    const proc=ctx.createScriptProcessor(2048,1,1);
+    const mute=ctx.createGain();
+    mute.gain.value=0;
+
+    return await new Promise(resolve=>{
+      const chunks=[];
+      let n=0,started=false,silent=0,noise=0,frames=0,done=false;
+      const finish=()=>{
+        if(done)return;
+        done=true;
+        clearTimeout(timeout);
+        try{src.disconnect();proc.disconnect();mute.disconnect()}catch(e){}
+        const buf=ctx.createBuffer(1,Math.max(1,n),sr);
+        const data=buf.getChannelData(0);
+        let offset=0;
+        for(const chunk of chunks){data.set(chunk,offset);offset+=chunk.length}
+        resolve({buf,spoke:started});
+      };
+      const timeout=setTimeout(finish,(maxSec+1)*1000);
+      finishCapture=finish;
+      proc.onaudioprocess=ev=>{
+        if(done)return;
+        const x=ev.inputBuffer.getChannelData(0);
+        chunks.push(new Float32Array(x));
+        n+=x.length;
+        let e=0;
+        for(let i=0;i<x.length;i++)e+=x[i]*x[i];
+        const r=Math.sqrt(e/x.length);
+        frames++;
+        if(frames<=6)noise=Math.max(noise,r);
+        onLevel?.(Math.min(1,r/0.25),n/sr);
+        if(r>Math.max(0.012,noise*2.5)){
+          if(!started){started=true;onState?.('speaking')}
+          silent=0;
+        }else if(started){silent+=x.length/sr}
+        if((started&&silent>1.1)||n/sr>maxSec||(!started&&n/sr>6))finish();
+      };
+      src.connect(proc);
+      proc.connect(mute);
+      mute.connect(ctx.destination);
+      onState?.('listening');
+    });
+  }finally{
+    stream?.getTracks().forEach(track=>track.stop());
+    MIC.busy=false;
+    MIC.stop=null;
+    if(signal)delete signal.stop;
+  }
 }
 function trimSilence(buf){const d=buf.getChannelData(0),sr=buf.sampleRate,w=Math.round(sr*0.02);let mx=0;const en=[];for(let i=0;i+w<=d.length;i+=w){let e=0;for(let k=0;k<w;k++)e+=d[i+k]*d[i+k];e=Math.sqrt(e/w);en.push(e);mx=Math.max(mx,e)}
   const thr=mx*0.06;let a=0,b=en.length-1;while(a<b&&en[a]<thr)a++;while(b>a&&en[b]<thr)b--;a=Math.max(0,a-8);b=Math.min(en.length-1,b+10);
@@ -244,12 +290,12 @@ function playNative(d,i){return new Promise(r=>playTrack(d.track,{title:d.title,
 R.speakrec=(b,bi)=>{
   const L=S.lesson,bk=S.book;const dls=lessonDialogs(L);if(!dls.length)return null;
   const el=blk(b,bi,`<p class="note">Chọn bài hội thoại và vai của bạn. Có 2 cách luyện:<br>① <b>Từng câu</b>: nghe mẫu → bấm <b>“Bấm để nói”</b> → xem điểm và góp ý ngay.<br>② <b>Hội thoại liên tục</b>: máy đọc lời nhân vật kia bằng ghi âm gốc, đến lượt bạn thì micro tự bật, bạn nói xong máy tự chấm và đi tiếp.<br>Máy so sánh cao độ, trường độ giọng bạn với giọng mẫu Bắc Kinh; trên trình duyệt có nhận dạng giọng nói (Chrome, Edge, Safari) máy còn kiểm tra <b>nội dung</b> bạn nói. Nói ở nơi yên tĩnh.</p>
-  <label class="note recog-t" style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" data-k="recog"> Kiểm tra nội dung bằng nhận dạng giọng nói của trình duyệt (cần mạng; nếu micro trục trặc trên điện thoại hãy tắt)</label>
+  <label class="note recog-t" style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" data-k="recog"> Bật nhận dạng giọng nói. Trình duyệt có thể gửi âm thanh tới dịch vụ nhận dạng.</label>
   <div class="tools"><select class="sel" data-k="dl" aria-label="Chọn bài hội thoại">${dls.map((d,i)=>`<option value="${i}">${esc(d.b.title)}</option>`).join('')}</select><select class="sel" data-k="role" aria-label="Chọn vai"></select><button class="btn sm pri" data-k="flow">${IC.play}Hội thoại liên tục</button></div>
   <div class="coach" hidden></div><div class="srec"></div><div class="result srsum" hidden></div>`);
   const host=el.querySelector('.srec'),selD=el.querySelector('[data-k=dl]'),selR=el.querySelector('[data-k=role]'),sum=el.querySelector('.srsum'),coach=el.querySelector('.coach'),flowBtn=el.querySelector('[data-k=flow]');
   const scores={};let rows=[];let flowTok=0;
-  const rc=el.querySelector('[data-k=recog]');if(!SRC)rc.closest('label').hidden=true;else{rc.checked=recogOn();rc.onchange=()=>{prefs.recog=rc.checked;store.set('prefs',prefs)}}
+  const rc=el.querySelector('[data-k=recog]');if(!SRC)rc.closest('label').hidden=true;else{rc.checked=recogOn();rc.onchange=()=>{prefs.recognitionConsent=rc.checked;store.set('prefs',prefs)}}
   const updSum=()=>{const vals=Object.values(scores);if(!vals.length)return;const avg=Math.round(vals.reduce((a,c)=>a+c,0)/vals.length);sum.hidden=false;sum.className='result srsum '+(avg>=80?'good':avg>=60?'mid':'low');sum.textContent=`Điểm nói trung bình ${vals.length} câu: ${avg}/100 ${avg>=80?'– Rất tốt!':avg>=60?'– Khá, luyện thêm các chữ đỏ.':'– Hãy nghe mẫu nhiều lần rồi nói chậm từng cụm.'}`;
     const p=P(S.book,S.lesson.num);p.sc[bi]=Math.max(p.sc[bi]||0,avg);saveProg();if(vals.length>=3)markDone(bi)};
   async function evaluate(d,i,l,res,buf,alts){
