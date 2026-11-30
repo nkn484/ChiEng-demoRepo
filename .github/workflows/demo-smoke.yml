@@ -2,7 +2,7 @@ name: Demo smoke
 
 on:
   push:
-    branches: [codex/sprint-2-frontend]
+    branches: ['codex/sprint-*']
   pull_request:
   workflow_dispatch:
 
@@ -29,6 +29,13 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Test the demo
         run: npm run test:smoke
+      - name: Start identity test services
+        run: docker compose -p chieng-ci -f tests/fixtures/auth/compose.yml up -d
+      - name: Test account lifecycle and authorization
+        run: npm run test:identity
+      - name: Remove identity test services
+        if: always()
+        run: docker compose -p chieng-ci -f tests/fixtures/auth/compose.yml down -v
       - name: Upload synthetic staging preview
         uses: actions/upload-artifact@v4
         with:

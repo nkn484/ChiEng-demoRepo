@@ -25,7 +25,7 @@ module.exports = [
     },
   },
   {
-    files: ['scripts/**/*.cjs', 'tests/**/*.cjs', 'playwright.config.cjs'],
+    files: ['scripts/**/*.cjs', 'server/**/*.cjs', 'tests/**/*.cjs', 'playwright.config.cjs'],
     rules,
   },
 ];

@@ -1,0 +1,133 @@
+const { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } = require('node:crypto');
+
+const tokenHash = (token) => createHash('sha256').update(token).digest('hex');
+
+function createIdentityStore(pool, key) {
+  async function transaction(work) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const output = await work(client);
+      await client.query('COMMIT');
+      return output;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  function encrypt(token, hash) {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', key, iv);
+    cipher.setAAD(Buffer.from(hash));
+    const encrypted = Buffer.concat([cipher.update(token, 'utf8'), cipher.final()]);
+    return Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString('base64');
+  }
+
+  function decrypt(token, hash) {
+    const buffer = Buffer.from(token, 'base64');
+    const decipher = createDecipheriv('aes-256-gcm', key, buffer.subarray(0, 12));
+    decipher.setAAD(Buffer.from(hash));
+    decipher.setAuthTag(buffer.subarray(12, 28));
+    return Buffer.concat([decipher.update(buffer.subarray(28)), decipher.final()]).toString('utf8');
+  }
+
+  async function ensureProfile(client, userId) {
+    await client.query('INSERT INTO identity_profiles (user_id) VALUES ($1) ON CONFLICT DO NOTHING', [userId]);
+  }
+
+  return {
+    async migrate(sql) {
+      await transaction(async (client) => {
+        await client.query('SELECT pg_advisory_xact_lock(932608157)');
+        await client.query(sql);
+      });
+    },
+
+    async createSession(token, session, expiresAt, authStartedAt) {
+      const hash = tokenHash(token);
+      return transaction(async (client) => {
+        await ensureProfile(client, session.userId);
+        const { rows: [profile] } = await client.query(
+          'SELECT revoked_before FROM identity_profiles WHERE user_id = $1 FOR UPDATE',
+          [session.userId],
+        );
+        if (Number(profile.revoked_before) >= authStartedAt) return false;
+        await client.query(`INSERT INTO identity_sessions
+          (token_hash, user_id, email, refresh_token, refresh_after, expires_at) VALUES ($1,$2,$3,$4,$5,$6)`,
+        [hash, session.userId, session.email, encrypt(session.refreshToken, hash), session.expiresAt, expiresAt]);
+        return true;
+      });
+    },
+
+    async getSession(token, now, refresh) {
+      const hash = tokenHash(token);
+      const live = (row) => row && Number(row.expires_at) > now;
+      const toIdentity = (row) => ({ userId: row.user_id, email: row.email });
+      const select = `SELECT user_id, email, refresh_after, expires_at FROM identity_sessions WHERE token_hash = $1`;
+      const { rows: [active] } = await pool.query(select, [hash]);
+      if (!live(active)) return null;
+      if (Number(active.refresh_after) > now) return toIdentity(active);
+
+      return transaction(async (client) => {
+        const { rows: [row] } = await client.query(`SELECT user_id, email, refresh_token, refresh_after, expires_at
+          FROM identity_sessions WHERE token_hash = $1 FOR UPDATE`, [hash]);
+        if (!live(row)) return null;
+        if (Number(row.refresh_after) > now) return toIdentity(row);
+
+        const renewed = await refresh(decrypt(row.refresh_token, hash));
+        if (!renewed || renewed.userId !== row.user_id || renewed.expiresAt <= now) {
+          await client.query('DELETE FROM identity_sessions WHERE token_hash = $1', [hash]);
+          return null;
+        }
+        await client.query(`UPDATE identity_sessions SET email = $2, refresh_token = $3, refresh_after = $4
+          WHERE token_hash = $1`, [hash, renewed.email, encrypt(renewed.refreshToken, hash), renewed.expiresAt]);
+        return { userId: row.user_id, email: renewed.email };
+      });
+    },
+
+    async deleteSession(token) {
+      await pool.query('DELETE FROM identity_sessions WHERE token_hash = $1', [tokenHash(token)]);
+    },
+
+    async revokeUser(userId, now) {
+      await transaction(async (client) => {
+        await ensureProfile(client, userId);
+        await client.query(`UPDATE identity_profiles SET revoked_before = GREATEST(revoked_before, $2)
+          WHERE user_id = $1`, [userId, now]);
+        await client.query('DELETE FROM identity_sessions WHERE user_id = $1', [userId]);
+      });
+    },
+
+    async profile(userId, settings) {
+      const columns = 'display_name AS "displayName", time_zone AS "timeZone", daily_goal AS "dailyGoal"';
+      const sql = settings
+        ? `UPDATE identity_profiles SET display_name = $2, time_zone = $3, daily_goal = $4
+           WHERE user_id = $1 RETURNING ${columns}`
+        : `SELECT ${columns} FROM identity_profiles WHERE user_id = $1`;
+      const values = settings ? [userId, settings.displayName, settings.timeZone, settings.dailyGoal] : [userId];
+      const { rows } = await pool.query(sql, values);
+      return rows[0];
+    },
+
+    async limit(kind, identifier, now, windowMs, max) {
+      const hash = createHmac('sha256', key).update(kind + '\0' + identifier).digest('hex');
+      const { rows: [row] } = await pool.query(`INSERT INTO identity_rate_limits VALUES ($1, $2, 1)
+        ON CONFLICT (rate_key) DO UPDATE SET
+          attempts = CASE WHEN identity_rate_limits.reset_at <= $3 THEN 1
+                          ELSE least(identity_rate_limits.attempts + 1, $4 + 1) END,
+          reset_at = CASE WHEN identity_rate_limits.reset_at <= $3 THEN $2 ELSE identity_rate_limits.reset_at END
+        RETURNING attempts, reset_at`, [hash, now + windowMs, now, max]);
+      return row.attempts > max ? Math.max(1, Math.ceil((Number(row.reset_at) - now) / 1000)) : 0;
+    },
+
+    async cleanup(now) {
+      await pool.query('DELETE FROM identity_sessions WHERE expires_at <= $1', [now]);
+      await pool.query('DELETE FROM identity_rate_limits WHERE reset_at <= $1', [now]);
+    },
+  };
+}
+
+module.exports = { createIdentityStore };

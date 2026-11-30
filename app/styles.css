@@ -681,3 +681,26 @@ table.tgrid td,table.tgrid th{padding:4px 6px}.tgrid .pyb{width:100%}
 
 /* GM-CSS-END */
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* account and profile */
+#account-dialog {
+  width: min(100% - 32px, 440px);
+  max-height: calc(100% - 32px);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: 20px;
+  color: var(--ink);
+  background: var(--card);
+}
+#account-dialog::backdrop { background: rgb(0 0 0 / 50%); }
+.account-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+#account-form { display: grid; gap: 12px; margin-top: 12px; }
+#account-form label { display: grid; gap: 4px; }
+#account-form input { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); font: inherit; }
+#account-settings { display: grid; gap: 12px; }
+#account-email { margin: 0; overflow-wrap: anywhere; }
+.account-links { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
+#account-message { background: var(--jade-soft); padding: 8px; border-radius: 8px; }
+@media (max-width: 400px) {
+  .tg { flex-wrap: wrap; justify-content: flex-end; padding-block: 4px; }
+}

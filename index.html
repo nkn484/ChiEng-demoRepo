@@ -24,6 +24,7 @@
     <button class="chip" id="t-py" aria-pressed="true" title="Hiện/ẩn phiên âm">Pinyin</button>
     <button class="chip" id="t-vi" aria-pressed="true" title="Hiện/ẩn bản dịch">Dịch</button>
     <button class="chip" id="t-voice" title="Chọn giọng đọc máy">Giọng</button>
+    <button class="chip" id="account-button" type="button" hidden>Tài khoản</button>
   </div>
 </div></header>
 <main id="app"></main>
@@ -33,6 +34,34 @@
   <div class="actl"><button class="chip" id="a-rate" title="Tốc độ">1×</button><button class="chip" id="a-loop" aria-pressed="false" title="Lặp lại">Lặp</button></div>
 </div></div>
 <audio id="aud" preload="none"></audio>
+
+<dialog id="account-dialog" aria-labelledby="account-heading">
+  <div class="account-heading">
+    <h2 id="account-heading"></h2>
+    <button class="chip" id="account-close" type="button" aria-label="Đóng hộp thoại tài khoản">Đóng</button>
+  </div>
+  <p id="account-message" role="status" aria-live="polite" hidden></p>
+  <form id="account-form">
+    <label data-field="email">Email<input name="email" type="email" autocomplete="email" maxlength="254"></label>
+    <label data-field="code">Mã từ email<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10"></label>
+    <label data-field="password">Mật khẩu<input name="password" type="password" maxlength="72"></label>
+    <div id="account-settings" hidden>
+      <p id="account-email"></p>
+      <label>Tên hiển thị<input name="displayName" autocomplete="nickname" maxlength="80"></label>
+      <label>Múi giờ<input name="timeZone" maxlength="80" placeholder="Asia/Ho_Chi_Minh" required></label>
+      <label>Mục tiêu mỗi ngày (phút)<input name="dailyGoal" type="number" min="5" max="120" step="1" required></label>
+    </div>
+    <button class="btn pri" type="submit" id="account-submit"></button>
+  </form>
+  <div class="account-links">
+    <button class="btn sm" type="button" data-account-mode="sign-in">Đăng nhập</button>
+    <button class="btn sm" type="button" data-account-mode="register">Tạo tài khoản</button>
+    <button class="btn sm" type="button" data-account-mode="confirm">Nhập mã xác nhận</button>
+    <button class="btn sm" type="button" data-account-mode="forgot">Quên mật khẩu</button>
+    <button class="btn sm" type="button" data-account-mode="reset">Đặt lại bằng mã</button>
+    <button class="btn sm" type="button" data-account-mode="sign-out">Đăng xuất</button>
+  </div>
+</dialog>
 
 <script defer src="app/core.js"></script>
 <script defer src="app/audio.js"></script>
@@ -45,6 +74,7 @@
 <script defer src="app/hsk.js"></script>
 <script defer src="app/routes.js"></script>
 <script defer src="app/shell.js"></script>
+<script defer src="app/account.js"></script>
 
 </body>
 </html>

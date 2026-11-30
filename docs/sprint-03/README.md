@@ -1,0 +1,48 @@
+# Sprint 3 · Tài khoản, hồ sơ và phiên đăng nhập
+
+## Kết quả
+
+Backend ChiEng dùng Supabase Auth cho xác nhận email, đăng nhập và khôi phục mật khẩu. PostgreSQL lưu hồ sơ, phiên ChiEng và giới hạn yêu cầu. Ứng dụng web có luồng tạo tài khoản, nhập mã xác nhận, đăng nhập, tải/lưu hồ sơ, quên mật khẩu, đặt lại mật khẩu và đăng xuất. Gói tĩnh vẫn mở được ở chế độ khách. Runtime tài khoản chỉ phục vụ bài thử đã dựng trong `dist/preview`. Quyền truy cập giáo trình đầy đủ cần được triển khai và kiểm tra trước khi đưa các tài nguyên đó lên server.
+
+| API | Hành vi |
+|---|---|
+| `GET /api/auth/status` | Trả trạng thái khách hoặc hồ sơ phiên hiện tại. |
+| `POST /api/auth/register`, `POST /api/auth/confirm` | Gửi mã xác nhận qua email và mở phiên sau khi mã hợp lệ. |
+| `POST /api/auth/sign-in`, `POST /api/auth/sign-out` | Tạo và thu hồi phiên ChiEng. |
+| `POST /api/auth/forgot`, `POST /api/auth/reset` | Yêu cầu mã khôi phục, đổi mật khẩu và thu hồi các phiên cũ. |
+| `GET /api/profile`, `PATCH /api/profile` | Đọc và cập nhật tên hiển thị, múi giờ và số phút mục tiêu. Server lấy tài khoản từ phiên. |
+
+Cookie chỉ mang mã ngẫu nhiên của phiên và hết hạn sau tối đa bảy ngày. Cookie có HttpOnly và SameSite=Lax. Với HTTPS, cookie dùng tiền tố `__Host-` và Secure. Backend lưu hash của mã cookie và mã hóa refresh token provider. PostgreSQL khóa bản ghi trong lần làm mới phiên để các yêu cầu đồng thời dùng cùng kết quả. Các yêu cầu ghi kiểm tra Origin, còn các điểm xác thực công khai giới hạn theo địa chỉ kết nối và email đã chuẩn hóa. Nhánh khôi phục mật khẩu thu hồi phiên ChiEng sau khi đổi mật khẩu. Giá trị mã, mật khẩu và refresh token nằm ngoài log ứng dụng. [Backend](../../server/accounts.cjs) · [Lưu phiên và hồ sơ](../../server/identity-store.cjs)
+
+## Chạy tích hợp và staging
+
+```sh
+npm ci
+npx playwright install chromium
+docker compose -p chieng-sprint-3 -f tests/fixtures/auth/compose.yml up -d
+npm run test:identity
+npm run test:smoke
+docker compose -p chieng-sprint-3 -f tests/fixtures/auth/compose.yml down -v
+```
+
+Tích hợp dùng PostgreSQL, Supabase Auth (GoTrue) và Mailpit riêng cho kiểm thử. Tất cả tài khoản và email đều là fixture. Test lấy mã từ email SMTP thực, xác nhận không đăng nhập được trước khi xác minh, kiểm tra cách ly hồ sơ, chống sửa từ origin khác, refresh đồng thời, hết hạn và thu hồi phiên khi đăng xuất hoặc đổi mật khẩu. Chromium đi qua giao diện đăng nhập, cập nhật hồ sơ, tải lại và đăng xuất. CI khởi động và dọn các dịch vụ này theo từng lần chạy. [Kiểm thử tích hợp](../../tests/integration/identity.test.cjs) · [Workflow](../../.github/workflows/demo-smoke.yml)
+
+Để chạy với Supabase Auth được quản lý, bật xác nhận email và dùng mailer có SMTP hoạt động. Đặt mẫu **Confirm signup** và **Reset password** để gửi mã `{{ .Token }}`, trùng với cách website yêu cầu nhập mã. Cấu hình site URL đúng origin. Backend dùng các biến sau:
+
+- `SUPABASE_URL` và `SUPABASE_PUBLISHABLE_KEY` của dự án.
+- `DATABASE_URL` kết nối PostgreSQL của ứng dụng. Dùng TLS xác minh chứng thư khi kết nối máy chủ từ xa. Backend áp dụng migration khi khởi động.
+- `SESSION_TOKEN_KEY` là 32 byte ngẫu nhiên mã hóa Base64. Dùng cùng giá trị bí mật giữa các instance. Quay vòng khóa cần thu hồi các phiên đang lưu bằng khóa cũ.
+- `APP_ORIGIN` là HTTPS origin của website, hoặc HTTP loopback cho phát triển. `PORT` mặc định là 3000, `BIND_ADDRESS` mặc định là 127.0.0.1. Với reverse proxy, nếu cấu hình `TRUST_PROXY_IP`, proxy phải ghi đè header `X-Real-IP` bằng địa chỉ nguồn đã xác minh. Khi bỏ cấu hình này, backend giới hạn theo địa chỉ kết nối trực tiếp.
+
+Chạy `npm run build` rồi `npm start`. Môi trường Supabase/SMTP được quản lý và TLS ở địa chỉ triển khai chưa được xác nhận trong lần kiểm thử này. Kết quả hiện có dùng các dịch vụ tích hợp cục bộ.
+
+## Bàn giao Sprint 4 · Nhập tiến độ khách
+
+Trong Sprint 3, trạng thái học của demo vẫn nằm cục bộ theo origin. Hồ sơ tài khoản là dữ liệu riêng của server. Luồng nhập sau đây là thiết kế cho Sprint 4:
+
+1. Gán mã ngẫu nhiên cho nguồn tiến độ guest và giữ trạng thái trong trình duyệt. Khi đăng nhập, hiển thị tài khoản đích và số mục có thể nhập. Chỉ bắt đầu khi người học chọn nhập.
+2. Lập snapshot có phiên bản từ tiến độ cũ. Ánh xạ khóa quyển/bài và chỉ số block sang ID ổn định. Báo riêng mục chưa ánh xạ. Nếu đổi origin, dùng xuất/nhập do người học chủ động vì trình duyệt ngăn đọc dữ liệu của origin khác.
+3. Gửi thao tác qua hàng đợi IndexedDB với `operation_id` ổn định cho lần nhập. Server gắn dữ liệu vào tài khoản từ phiên, không lấy định danh tài khoản từ payload.
+4. Hợp nhất các mục đã hoàn thành và lấy điểm hợp lệ cao nhất. Chỉ đánh dấu bản snapshot đã nhập khi server xác nhận. Giữ nguyên nguồn cục bộ khi mất mạng hoặc gửi lại, và trả số mục được chấp nhận, trùng hoặc không ánh xạ.
+
+Tiêu chí dùng cho Sprint 4 gồm nhập lại không ghi trùng, hai thiết bị giữ điểm cao nhất, và chuyển tài khoản không gửi dữ liệu sang tài khoản khác. [Kế hoạch Sprint 4](../architecture/05-weekly-sprint-plan.md#sprint-4--progress-service-và-offline-queue)
