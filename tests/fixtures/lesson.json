@@ -1,0 +1,28 @@
+[
+  {
+    "num": 1,
+    "zh": "蓝色的车",
+    "py": "Lánsè de chē",
+    "vi": "Chiếc xe màu xanh",
+    "goals": ["Nhận biết từ chỉ màu sắc."],
+    "blocks": [
+      {
+        "type": "pick",
+        "title": "Nhận biết màu sắc",
+        "track": "smoke-tone",
+        "items": [
+          {
+            "q": "蓝色",
+            "opts": ["Màu đỏ", "Màu xanh lam"],
+            "ans": 1
+          },
+          {
+            "q": "红色",
+            "opts": ["Màu đỏ", "Màu xanh lam"],
+            "ans": 0
+          }
+        ]
+      }
+    ]
+  }
+]
