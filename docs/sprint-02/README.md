@@ -21,7 +21,8 @@ Build ghi gói staging vào `dist/preview/`. Gói chỉ chứa mã ứng dụng,
 
 - Ba unit test kiểm tra định dạng URL và dữ liệu không hợp lệ.
 - Ba smoke test Chromium kiểm tra phát MP3, chấm đúng/sai, giữ điểm, tải lại, lịch sử trình duyệt, link tới block và chế độ điều hướng cũ trên bản build.
-- Kiểm tra thêm trên checkout qua HTTP cục bộ với kết nối ngoài bị chặn. Chromium tải được cả bốn quyển, mở Quyển 1, Bài 1, phát audio có sẵn và mở từ vựng HSK.
+- Kiểm tra thêm trên checkout qua HTTP cục bộ với kết nối ngoài bị chặn. Chromium tải được cả bốn quyển, mở Quyển 1, Bài 1, phát audio có sẵn và mở từ vựng HSK. Chính sách Chromium của môi trường chặn thử mở trực tiếp qua `file://`.
+- GitHub Actions đã chạy thành công cho commit `7683b50` và tạo artifact `frontend-staging-preview`. Artifact là gói staging tải xuống, có thể phục vụ qua HTTP. [Kết quả GitHub Actions](https://github.com/nkn484/ChiEng-demoRepo/actions/runs/46354077528)
 
 ## Số đo cơ sở
 
