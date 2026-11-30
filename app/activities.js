@@ -5,8 +5,13 @@ function assessRef(text,py,buf){const c=TTSM[ttsKey(text)];if(!c)return Promise.
   return assess(m[1],{zh:text,py:py||'',track:m[2]},[c.t0,c.t1],buf).catch(()=>null)}
 /* one-shot dictation into a text box (browser speech recognition); hides the button when unsupported */
 let activeDictation=null;
-function stopDictation(){try{activeDictation?.stop()}catch(e){}}
-window.addEventListener('pagehide',stopDictation);
+function stopDictation(){
+  const rec=activeDictation;
+  if(!rec)return;
+  activeDictation=null;
+  try{rec.abort()}catch{try{rec.stop()}catch{}}
+}
+
 function dictateBtn(onText,onErr){const b=h(`<button class="btn sm mic-d" type="button" aria-label="Nói để nhập">${IC.mic}<span>Nói</span></button>`);
   if(!SRC){b.hidden=true;return b}
   b.onclick=()=>{if(b._r){try{b._r.stop()}catch(e){}return}
@@ -14,7 +19,7 @@ function dictateBtn(onText,onErr){const b=h(`<button class="btn sm mic-d" type="
     stopDictation();
     let r;try{r=new SRC()}catch(e){b.hidden=true;return}
     r.lang='zh-CN';r.interimResults=true;r.continuous=false;r.maxAlternatives=1;activeDictation=r;b._r=r;b.classList.add('recording');b.querySelector('span').textContent='Đang nghe…';
-    r.onresult=e=>{let t='';for(const x of e.results)t+=x[0].transcript;onText(t)};
+    r.onresult=e=>{if(activeDictation!==r)return;let t='';for(const x of e.results)t+=x[0].transcript;onText(t)};
     r.onerror=e=>{onErr&&onErr(e.error==='not-allowed'||e.error==='service-not-allowed'?'Trình duyệt chưa cho phép nhận dạng giọng nói – hãy gõ bằng bàn phím.':e.error==='no-speech'?'Chưa nghe thấy gì, hãy thử lại.':'Không nhận dạng được ('+e.error+').')};
     r.onend=()=>{if(activeDictation===r)activeDictation=null;b._r=null;b.classList.remove('recording');b.querySelector('span').textContent='Nói'};
     try{r.start()}catch(e){if(activeDictation===r)activeDictation=null;b._r=null;b.classList.remove('recording')}};
@@ -61,10 +66,9 @@ R.speak=(b,bi)=>{
   const built={};const build=k=>{if(built[k])return;built[k]=1;const pane=el.querySelector(`.wpane[data-p="${k}"]`);
     ({cards:paneCards,model:paneModel,role:paneRole,arr:paneArrange,ans:paneAnswer,brain:paneBrain,chat:paneChat})[k](pane,{b,bi,L,dls,roleD,arrD,report:pct=>report(k,pct)})};
   const tabs=[...el.querySelectorAll('.act-tabs .chip')],panes=[...el.querySelectorAll('.wpane')];
-  tabs.forEach(t=>t.onclick=()=>{tabs.forEach(x=>x.setAttribute('aria-pressed',x===t));panes.forEach(p=>p.hidden=p.dataset.p!==t.dataset.t);build(t.dataset.t);stopAll()});
+  tabs.forEach(t=>t.onclick=()=>{tabs.forEach(x=>x.setAttribute('aria-pressed',x===t));panes.forEach(p=>p.hidden=p.dataset.p!==t.dataset.t);build(t.dataset.t);stopAudio()});
   build(T[0][0]);return el;
 };
-let ACT_TOK=0;function stopAll(){ACT_TOK++;stopAudio()}
 /* 🎧 model dialogs, read line by line */
 function paneModel(pane,{dls}){
   pane.innerHTML=`<p class="note">Nghe mẫu từng câu (bấm 🔊) hoặc cả đoạn. Dòng có dấu “…” là <b>khung câu</b>: hãy tự thay bằng thông tin của bạn rồi nói to.</p>`+dls.map((d,di)=>`<div class="actd"><div class="tools"><button class="btn sm pri" data-pl="${di}">${IC.play}Nghe cả đoạn ${dls.length>1?di+1:''}</button></div><div class="dl">${d.map((l,i)=>`<div class="ln ${isTpl(l)?'tpl':''}" data-i="${i}" style="cursor:default"><span class="sp">${esc(l.s||'')}</span><div><div class="py xp">${esc(l.py||'')}</div><div class="zh">${esc(tplClean(l.zh))}</div>${l.vi?`<div class="vi xv">${esc(l.vi)}</div>`:''}${isTpl(l)?'<div class="note">↳ khung câu – tự điền rồi nói</div>':''}</div>${ttsBtn(l.zh.replace(/_+|（\s*）/g,''))}</div>`).join('')}</div></div>`).join('');
@@ -82,14 +86,14 @@ function paneRole(pane,{roleD,report}){
   let rows=[],scores=[];
   const cue=(l,lv)=>{const n=hanOnly(l.zh).length;if(isTpl(l))return `<span class="note">Khung câu (tự điền):</span> <span class="han">${esc(tplClean(l.zh))}</span>`;
     if(lv>=2)return `<span class="zh ghost">${esc(l.zh)}</span>`;if(lv>=1)return `<span class="py">${esc(l.py||'')}</span>`;return `<span class="note">${l.vi?esc(l.vi)+' · ':''}${n} chữ</span>`};
-  function render(){stopAll();res.hidden=true;coach.hidden=true;scores=[];const d=roleD[+sd.value];const sp=[...new Set(d.map(l=>l.s).filter(Boolean))];
+  function render(){stopAudio();res.hidden=true;coach.hidden=true;scores=[];const d=roleD[+sd.value];const sp=[...new Set(d.map(l=>l.s).filter(Boolean))];
     if(sr.dataset.for!==sd.value){sr.innerHTML=sp.map((s,i)=>`<option value="${esc(s)}" ${i===1?'selected':''}>Tôi là ${esc(s)}</option>`).join('');sr.dataset.for=sd.value}
     const role=sr.value,lv=+sh.value;host.innerHTML='';rows=[];
     d.forEach((l,i)=>{const mine=l.s===role;const row=h(`<div class="ln rrow ${mine?'mine':''}" style="cursor:default"><span class="sp">${esc(l.s||'')}</span><div class="rbody">${mine?`<div class="cue">${cue(l,lv)}</div><div class="full" hidden><div class="py xp">${esc(l.py||'')}</div><div class="zh">${esc(tplClean(l.zh))}</div></div><div class="rres"></div>`:`<div class="py xp">${esc(l.py||'')}</div><div class="zh">${esc(l.zh)}</div>${l.vi?`<div class="vi xv">${esc(l.vi)}</div>`:''}`}</div>${mine?`<button class="mini" data-peek aria-label="Xem câu">👁</button>`:ttsBtn(l.zh)}</div>`);
       if(mine)row.querySelector('[data-peek]').onclick=()=>{row.querySelector('.full').hidden=false;row.querySelector('.cue').hidden=true;row.dataset.peeked=1};
       rows.push({row,l,mine});host.appendChild(row)})}
   const reveal=r=>{r.row.querySelector('.full').hidden=false;r.row.querySelector('.cue').hidden=true};
-  async function myTurn(r,my){const out=r.row.querySelector('.rres');
+  async function myTurn(r,my){if(my!==ACT_TOK)return;const out=r.row.querySelector('.rres');
     if(MIC.ok&&!MIC.err){coach.innerHTML=`<span class="ring"></span>Đến lượt bạn – hãy nói câu của mình… <button class="btn sm" data-k="skip">Bỏ qua</button>`;
       const ctl={};coach.querySelector('[data-k=skip]').onclick=()=>ctl.stop&&ctl.stop();
       const rg=startRecog();let got;try{got=await recordLive({maxSec:12,signal:ctl})}catch(e){rg&&rg.stop();MIC.err=micErrText(e);coach.innerHTML=esc(MIC.err);await sleep(1500);return myTurn(r,my)}
@@ -111,14 +115,14 @@ function paneRole(pane,{roleD,report}){
       await myTurn(r,my);await sleep(300)}
     if(my!==ACT_TOK)return;rows.forEach(x=>x.row.classList.remove('hl'));const avg=scores.length?scores.reduce((a,c)=>a+c,0)/scores.length:0;
     coach.innerHTML='Hoàn thành! Đổi vai hoặc giảm mức gợi ý để luyện khó hơn.';res.hidden=false;res.className='result '+(avg>=80?'good':avg>=50?'mid':'low');res.textContent=`Điểm nhập vai: ${Math.round(avg)}/100 (${scores.length} câu của bạn)`;report(avg)};
-  pane.querySelector('[data-k=stop]').onclick=()=>{stopAll();coach.hidden=true;rows.forEach(x=>x.row.classList.remove('hl'))};
+  pane.querySelector('[data-k=stop]').onclick=()=>{stopAudio();coach.hidden=true;rows.forEach(x=>x.row.classList.remove('hl'))};
   sd.onchange=render;sr.onchange=render;sh.onchange=render;render();
 }
 /* 🧩 put the lines of a dialog back in order */
 function paneArrange(pane,{arrD,report}){
   pane.innerHTML=`<p class="note">Các câu của hội thoại bị xáo trộn. Bấm lần lượt các câu theo đúng thứ tự (bấm lại để bỏ ra). Sau đó chấm điểm và nghe lại cả đoạn.</p><div class="tools">${arrD.length>1?`<select class="sel" data-k="d">${arrD.map((d,i)=>`<option value="${i}">Đoạn ${i+1}</option>`).join('')}</select>`:''}<button class="btn sm" data-k="new">Xáo lại</button></div><ol class="arr-ans"></ol><div class="arr-pool"></div><div class="tools"><button class="btn sm pri" data-k="check">Chấm điểm</button><button class="btn sm" data-k="play" hidden>${IC.play}Nghe đúng thứ tự</button></div><div class="result" hidden></div>`;
   const sd=pane.querySelector('[data-k=d]'),ans=pane.querySelector('.arr-ans'),pool=pane.querySelector('.arr-pool'),res=pane.querySelector('.result'),pb=pane.querySelector('[data-k=play]');let d,locked=false;
-  function deal(){stopAll();d=arrD[sd?+sd.value:0].filter(l=>!isTpl(l));locked=false;res.hidden=true;pb.hidden=true;ans.innerHTML='';pool.innerHTML='';
+  function deal(){stopAudio();d=arrD[sd?+sd.value:0].filter(l=>!isTpl(l));locked=false;res.hidden=true;pb.hidden=true;ans.innerHTML='';pool.innerHTML='';
     let order=shuffle(d.map((l,i)=>i));if(order.every((v,i)=>v===i))order=order.reverse();
     order.forEach(i=>{const l=d[i];const c=h(`<button class="acard" data-i="${i}"><span class="han">${esc(l.zh)}</span><span class="py xp">${esc(l.py||'')}</span></button>`);pool.appendChild(c)})}
   pane.addEventListener('click',e=>{const c=e.target.closest('.acard');if(!c||locked)return;if(c.parentElement===pool){const li=document.createElement('li');li.appendChild(c);ans.appendChild(li)}else{const li=c.parentElement;pool.appendChild(c);li.remove()}});
@@ -205,7 +209,7 @@ function paneCards(pane,{b,report}){
   const C=b.cards;let i=0;const done={};
   pane.innerHTML=`<p class="note">Nhìn tranh, dựa vào gợi ý hãy <b>nói</b> (hoặc viết) câu hỏi – trả lời theo mẫu. Sau đó mở đáp án mẫu để so sánh và tự chấm.</p><div class="pcard"></div><div class="tools pnav"><button class="btn sm" data-k="prev">← Trước</button><span class="note pcount"></span><button class="btn sm" data-k="next">Tiếp →</button></div><div class="result" hidden></div>`;
   const host=pane.querySelector('.pcard'),cnt=pane.querySelector('.pcount'),res=pane.querySelector('.result');
-  function show(){stopAll();const c=C[i];cnt.textContent=`Tranh ${i+1}/${C.length}`;
+  function show(){stopAudio();const c=C[i];cnt.textContent=`Tranh ${i+1}/${C.length}`;
     host.innerHTML=`${c.img?`<img class="pimg" src="${esc(c.img)}" alt="Tranh ${i+1}" loading="lazy">`:''}<div class="pcue">${c.cue?`<b class="han">${esc(c.cue)}</b>`:''}${c.cuevi?` <span class="note">(${esc(c.cuevi)})</span>`:''}</div>
       ${c.lines.length>1&&c.lines[0].s?`<div class="tools" style="justify-content:center"><button class="btn sm pri" data-k="q">${IC.play}Nghe câu hỏi</button><span class="note">rồi tự trả lời</span></div>`:''}<div class="pact"></div><div class="brow"><input class="winp" placeholder="Hoặc gõ câu của bạn…"></div><div class="tools"><button class="btn sm" data-k="show">Xem đáp án mẫu</button><button class="btn sm ai-only img-only2" data-k="ai">Claude nhìn tranh chấm</button></div><div class="pfb"></div>
       <div class="pmodel" hidden>${c.lines.map(l=>`<div class="ln" style="cursor:default"><span class="sp">${esc(l.s||'')}</span><div><div class="py xp">${esc(l.py||'')}</div><div class="zh">${esc(l.zh)}</div><div class="vi xv">${esc(l.vi||'')}</div></div>${ttsBtn(l.zh)}</div>`).join('')}<div class="tools"><span class="note">Bạn nói đúng chưa?</span><button class="btn sm" data-s="1">✓ Đúng</button><button class="btn sm" data-s="0">✗ Chưa</button></div></div>`;

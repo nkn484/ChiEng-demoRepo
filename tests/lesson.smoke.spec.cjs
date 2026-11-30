@@ -102,3 +102,127 @@ test('legacy preferences and a host AI SDK do not grant consent', async ({ page 
     return window.recognitionStarts;
   })).toBe(1);
 });
+
+test('leaving a lesson while permission is pending cancels recognition and releases a late mic grant', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.speechEvents = [];
+    window.SpeechRecognition = class {
+      start() { window.speechEvents.push('start'); }
+      abort() { window.speechEvents.push('abort'); this.onend?.(); }
+      stop() { this.onend?.(); }
+    };
+    navigator.mediaDevices.getUserMedia = () => new Promise(resolve => {
+      window.grantTestMic = () => {
+        const stream = new AudioContext().createMediaStreamDestination().stream;
+        window.testTrack = stream.getAudioTracks()[0];
+        resolve(stream);
+      };
+    });
+  });
+  await page.goto('/index.html#/b1/0');
+  await expect(page.locator('#b0')).toBeVisible();
+  await page.evaluate(() => {
+    prefs.recognitionConsent = true;
+    document.querySelector('#b0').append(recorderUI(() => {}));
+  });
+  await page.getByRole('button', { name: 'Bấm để nói' }).click();
+  await expect.poll(() => page.evaluate(() => typeof window.grantTestMic)).toBe('function');
+  await page.getByRole('button', { name: 'Về trang chủ' }).click();
+  expect(await page.evaluate(() => window.speechEvents)).toEqual(['start', 'abort']);
+  await page.evaluate(() => window.grantTestMic());
+  await expect.poll(() => page.evaluate(() => ({ track: window.testTrack.readyState, busy: MIC.busy })))
+    .toEqual({ track: 'ended', busy: false });
+});
+
+test('a denied microphone request ends recognition and offers the recording fallback', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.activeTestRecognition = false;
+    window.SpeechRecognition = class {
+      start() { window.activeTestRecognition = true; }
+      stop() { window.activeTestRecognition = false; this.onend?.(); }
+    };
+    navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Fixture', 'NotAllowedError'); };
+  });
+  await page.goto('/index.html#/b1/0');
+  await expect(page.locator('#b0')).toBeVisible();
+  await page.evaluate(() => {
+    prefs.recognitionConsent = true;
+    document.querySelector('#b0').append(recorderUI(() => {}));
+  });
+  await page.getByRole('button', { name: 'Bấm để nói' }).click();
+  await expect(page.locator('.rstat')).toContainText('Micro đang bị chặn');
+  await expect(page.getByRole('button', { name: 'Ghi âm bằng máy' })).toBeVisible();
+  expect(await page.evaluate(() => MIC.busy || window.activeTestRecognition)).toBe(false);
+});
+
+test('leaving a role-play between turns prevents the next microphone request', async ({ page }) => {
+  await page.goto('/index.html#/b1/0');
+  await expect(page.locator('#b0')).toBeVisible();
+  await page.evaluate(() => {
+    const pane = document.createElement('section');
+    document.querySelector('#b0').append(pane);
+    paneRole(pane, { roleD: [[{ s: 'A', zh: '你好' }, { s: 'B', zh: '你好' }]], report() {} });
+    say = () => new Promise(resolve => { window.endPartnerTurn = resolve; });
+    window.micRequests = 0;
+    navigator.mediaDevices.getUserMedia = async () => {
+      window.micRequests++;
+      throw new DOMException('Fixture', 'NotAllowedError');
+    };
+    const start = pane.querySelector('[data-k=go]');
+    const run = start.onclick;
+    start.onclick = () => { window.rolePlayDone = run(); };
+  });
+  await page.getByRole('button', { name: 'Bắt đầu nhập vai' }).click();
+  await expect.poll(() => page.evaluate(() => typeof window.endPartnerTurn)).toBe('function');
+  await page.getByRole('button', { name: 'Về trang chủ' }).click();
+  await page.evaluate(async () => { window.endPartnerTurn(); await window.rolePlayDone; });
+  expect(await page.evaluate(() => window.micRequests)).toBe(0);
+});
+
+test('pagehide releases a granted microphone while the audio context is still resuming', async ({ page }) => {
+  await page.goto('/index.html#/b1/0');
+  await expect(page.locator('#b0')).toBeVisible();
+  await page.evaluate(() => {
+    const stream = new AudioContext().createMediaStreamDestination().stream;
+    window.testTrack = stream.getAudioTracks()[0];
+    navigator.mediaDevices.getUserMedia = async () => stream;
+    AC().resume = () => {
+      window.waitingForAudio = true;
+      return new Promise(() => {});
+    };
+    window.captureDone = recordLive();
+  });
+  await expect.poll(() => page.evaluate(() => window.waitingForAudio)).toBe(true);
+  await page.evaluate(async () => {
+    window.dispatchEvent(new PageTransitionEvent('pagehide'));
+    await window.captureDone;
+  });
+  expect(await page.evaluate(() => ({ track: window.testTrack.readyState, busy: MIC.busy })))
+    .toEqual({ track: 'ended', busy: false });
+});
+
+test('one-time dictation respects a declined prompt and ignores late results after leaving', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.SpeechRecognition = class {
+      start() { window.dictation = this; }
+      abort() { window.dictationAborted = true; this.onend?.(); }
+    };
+  });
+  await page.goto('/index.html#/b1/0');
+  await expect(page.locator('#b0')).toBeVisible();
+  await page.evaluate(() => {
+    window.testTranscript = '';
+    document.querySelector('#b0').append(dictateBtn(text => { window.testTranscript = text; }));
+  });
+  const dictate = page.getByRole('button', { name: 'Nói để nhập' });
+  page.once('dialog', dialog => dialog.dismiss());
+  await dictate.click();
+  expect(await page.evaluate(() => Boolean(window.dictation))).toBe(false);
+  page.once('dialog', dialog => dialog.accept());
+  await dictate.click();
+  await page.getByRole('button', { name: 'Về trang chủ' }).click();
+  expect(await page.evaluate(() => {
+    window.dictation.onresult({ results: [[{ transcript: 'fixture' }]] });
+    return { aborted: window.dictationAborted, transcript: window.testTranscript, savedConsent: recogOn() };
+  })).toEqual({ aborted: true, transcript: '', savedConsent: false });
+});

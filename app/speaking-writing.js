@@ -155,8 +155,14 @@ async function micStream(){
   if(micPolicy()===false){const e=new Error('policy');e.name='PolicyBlocked';throw e}
   return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}});
 }
-function stopActiveRecording(){try{MIC.stop?.()}catch(e){}}
-window.addEventListener('pagehide',stopActiveRecording);
+let activeRecognition=null;
+function cancelRecognition(){
+  const rec=activeRecognition;
+  if(!rec)return;
+  activeRecognition=null;
+  try{rec.abort()}catch{try{rec.stop()}catch{}}
+}
+function stopActiveRecording(){cancelRecognition();MIC.stop?.()}
 function micErrText(e){const n=e&&e.name||'';
   if(n==='PolicyBlocked'||(IN_FRAME&&(n==='NotAllowedError'||n==='SecurityError')))return 'Khung hiển thị bài giảng trong ứng dụng Claude không được phép dùng micro. Hãy bấm “Mở bài giảng ở tab riêng” (micro dùng được ngay), hoặc “Ghi âm bằng máy” rồi máy sẽ chấm điểm như bình thường.';
   if(n==='NotAllowedError'||n==='SecurityError')return 'Micro đang bị chặn. Hãy bấm biểu tượng ổ khóa / micro trên thanh địa chỉ, chọn “Cho phép” micro rồi bấm lại. Nếu trang vẫn không được dùng micro, hãy dùng nút “Tải tệp ghi âm”.';
@@ -166,10 +172,11 @@ function micErrText(e){const n=e&&e.name||'';
 const SRC=window.SpeechRecognition||window.webkitSpeechRecognition;
 const MOBILE=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 const recogOn=()=>!!SRC&&prefs.recognitionConsent===true;
-function startRecog(){if(!recogOn())return null;let rec,out=null,fin;const p=new Promise(r=>fin=r);
+function startRecog(){if(!recogOn()||MIC.busy)return null;cancelRecognition();let rec,out=null,fin;const p=new Promise(r=>fin=r);
   try{rec=new SRC();rec.lang='zh-CN';rec.interimResults=false;rec.continuous=true;rec.maxAlternatives=4;
-    rec.onresult=e=>{const alts=[];for(const r of e.results){const a=[...r].map(x=>x.transcript);alts.push(a)}out=alts};
-    rec.onerror=e=>{if(e&&(e.error==='not-allowed'||e.error==='service-not-allowed'))MIC.recogErr=true;fin(out)};rec.onend=()=>fin(out);rec.start()}catch(e){fin(null)}
+    rec.onresult=e=>{if(activeRecognition!==rec)return;const alts=[];for(const r of e.results){const a=[...r].map(x=>x.transcript);alts.push(a)}out=alts};
+    rec.onerror=e=>{if(e&&(e.error==='not-allowed'||e.error==='service-not-allowed'))MIC.recogErr=true;fin(out)};rec.onend=()=>{if(activeRecognition===rec)activeRecognition=null;fin(out)};
+    activeRecognition=rec;rec.start()}catch(e){if(activeRecognition===rec)activeRecognition=null;fin(null)}
   return {p,stop:()=>{try{rec&&rec.stop()}catch(e){}},async result(ms=2500){this.stop();return await Promise.race([p,sleep(ms).then(()=>out)])}}}
 const DIGZ='零一二三四五六七八九';
 const zhNorm=t=>String(t||'').replace(/[0-9]/g,d=>DIGZ[d]).replace(/幺/g,'一').replace(/[她它]/g,'他').replace(/[^㐀-鿿]/g,'');
@@ -187,7 +194,10 @@ function applyContent(R,target,alts){const c=contentScore(target,alts);if(!c)ret
 async function recordLive({maxSec=14,onLevel,onState,signal}={}){
   if(MIC.busy)throw new Error('Microphone is already recording');
   let stream,finishCapture,cancelled=false;
-  const stop=()=>{cancelled=true;finishCapture?.()};
+  let notifyStop;
+  const stopped=new Promise(resolve=>{notifyStop=resolve});
+  const release=()=>{stream?.getTracks().forEach(track=>track.stop());stream=null};
+  const stop=()=>{cancelled=true;release();notifyStop();finishCapture?.()};
   MIC.busy=true;
   MIC.stop=stop;
   if(signal)signal.stop=stop;
@@ -196,7 +206,7 @@ async function recordLive({maxSec=14,onLevel,onState,signal}={}){
     stream=await micStream();
     const ctx=AC();
     const sr=ctx.sampleRate;
-    if(!cancelled)await ctx.resume();
+    if(!cancelled)await Promise.race([ctx.resume(),stopped]);
     if(cancelled)return {buf:ctx.createBuffer(1,1,sr),spoke:false};
     const src=ctx.createMediaStreamSource(stream);
     const proc=ctx.createScriptProcessor(2048,1,1);
@@ -242,7 +252,7 @@ async function recordLive({maxSec=14,onLevel,onState,signal}={}){
       onState?.('listening');
     });
   }finally{
-    stream?.getTracks().forEach(track=>track.stop());
+    release();
     MIC.busy=false;
     MIC.stop=null;
     if(signal)delete signal.stop;
@@ -295,7 +305,7 @@ R.speakrec=(b,bi)=>{
   <div class="coach" hidden></div><div class="srec"></div><div class="result srsum" hidden></div>`);
   const host=el.querySelector('.srec'),selD=el.querySelector('[data-k=dl]'),selR=el.querySelector('[data-k=role]'),sum=el.querySelector('.srsum'),coach=el.querySelector('.coach'),flowBtn=el.querySelector('[data-k=flow]');
   const scores={};let rows=[];let flowTok=0;
-  const rc=el.querySelector('[data-k=recog]');if(!SRC)rc.closest('label').hidden=true;else{rc.checked=recogOn();rc.onchange=()=>{prefs.recognitionConsent=rc.checked;store.set('prefs',prefs)}}
+  const rc=el.querySelector('[data-k=recog]');if(!SRC)rc.closest('label').hidden=true;else{rc.checked=recogOn();rc.onchange=()=>{prefs.recognitionConsent=rc.checked;if(!rc.checked){cancelRecognition();stopDictation()}store.set('prefs',prefs)}}
   const updSum=()=>{const vals=Object.values(scores);if(!vals.length)return;const avg=Math.round(vals.reduce((a,c)=>a+c,0)/vals.length);sum.hidden=false;sum.className='result srsum '+(avg>=80?'good':avg>=60?'mid':'low');sum.textContent=`Điểm nói trung bình ${vals.length} câu: ${avg}/100 ${avg>=80?'– Rất tốt!':avg>=60?'– Khá, luyện thêm các chữ đỏ.':'– Hãy nghe mẫu nhiều lần rồi nói chậm từng cụm.'}`;
     const p=P(S.book,S.lesson.num);p.sc[bi]=Math.max(p.sc[bi]||0,avg);saveProg();if(vals.length>=3)markDone(bi)};
   async function evaluate(d,i,l,res,buf,alts){
@@ -328,18 +338,18 @@ R.speakrec=(b,bi)=>{
       rows.push(r);host.appendChild(row)});
   }
   flowBtn.onclick=async()=>{
-    const my=++flowTok;MIC.err='';const d=dls[+selD.value].b;const role=selR.value||null;
+    const my=++flowTok,activity=ACT_TOK;MIC.err='';const d=dls[+selD.value].b;const role=selR.value||null;
     if(!role){coach.hidden=false;coach.innerHTML='Hãy chọn <b>vai của bạn</b> ở ô bên cạnh trước khi luyện hội thoại liên tục.';selR.focus();return}
     for(const r of rows){
-      if(my!==flowTok)return;rows.forEach(x=>x.row.classList.remove('cur'));r.row.classList.add('cur');r.row.scrollIntoView({block:'center',behavior:'smooth'});
+      if(my!==flowTok||activity!==ACT_TOK)return;rows.forEach(x=>x.row.classList.remove('cur'));r.row.classList.add('cur');r.row.scrollIntoView({block:'center',behavior:'smooth'});
       if(!r.mine){coach.hidden=false;coach.innerHTML=`<span class="ring"></span>Nghe ${esc(r.l.s||'')} nói…`;await playNative(d,r.i);await sleep(300);continue}
       coach.hidden=false;coach.innerHTML=`<span class="ring"></span>Đến lượt bạn (vai ${esc(role)}): hãy nói câu được đánh dấu…`;
-      if(MIC.ok&&!MIC.err){const rg=startRecog();try{const {buf,spoke}=await recordLive({});const alts=rg?await rg.result():null;if(my!==flowTok)return;if(spoke){await evaluate(d,r.i,r.l,r.res,trimSilence(buf),alts)}else{r.res.hidden=false;r.res.innerHTML='<p class="note">Bạn chưa nói câu này – bấm “Bấm để nói” để thử lại sau.</p>'}}
+      if(MIC.ok&&!MIC.err){const rg=startRecog();try{const {buf,spoke}=await recordLive({});const alts=rg?await rg.result():null;if(my!==flowTok||activity!==ACT_TOK)return;if(spoke){await evaluate(d,r.i,r.l,r.res,trimSilence(buf),alts)}else{r.res.hidden=false;r.res.innerHTML='<p class="note">Bạn chưa nói câu này – bấm “Bấm để nói” để thử lại sau.</p>'}}
         catch(e){rg&&rg.stop();MIC.err=micErrText(e);coach.innerHTML=esc(MIC.err)+' Hội thoại sẽ tiếp tục, bạn tự nói theo nhé.';await sleep(Math.max(2500,(d.seg[r.i][1]-d.seg[r.i][0])*1700))}}
       else{await sleep(Math.max(2500,(d.seg[r.i][1]-d.seg[r.i][0])*1700))}
       await sleep(250);
     }
-    if(my===flowTok){rows.forEach(x=>x.row.classList.remove('cur'));coach.innerHTML='Hoàn thành hội thoại! Xem điểm từng câu bên dưới, bấm “Nói lại” ở câu điểm thấp để luyện thêm.'}
+    if(my===flowTok&&activity===ACT_TOK){rows.forEach(x=>x.row.classList.remove('cur'));coach.innerHTML='Hoàn thành hội thoại! Xem điểm từng câu bên dưới, bấm “Nói lại” ở câu điểm thấp để luyện thêm.'}
   };
   selD.onchange=render;selR.onchange=render;render();return el;
 };

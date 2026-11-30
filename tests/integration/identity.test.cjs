@@ -113,6 +113,76 @@ test('identity through PostgreSQL, Supabase Auth and SMTP', async (t) => {
     assert.equal(second.content.user.email, secondEmail);
   });
 
+  await t.test('all account writes require the configured origin and declared method', async () => {
+    const routes = ['register', 'confirm', 'sign-in', 'sign-out', 'forgot', 'reset'].map(
+      (name) => ['/api/auth/' + name, 'POST'],
+    );
+    routes.push(['/api/profile', 'PATCH']);
+    for (const [path, method] of routes) {
+      for (const originHeader of [undefined, 'null', 'https://other.example']) {
+        const headers = { Cookie: first.cookie };
+        if (originHeader) headers.Origin = originHeader;
+        const response = await fetch(origin + path, { method, headers });
+        assert.equal(response.status, 403, path);
+        assert.equal(response.headers.get('cache-control'), 'no-store');
+        assert.equal(response.headers.get('access-control-allow-origin'), null);
+        assert.equal(response.headers.get('set-cookie'), null);
+        await response.text();
+      }
+      const wrongMethod = await request(path, { method: 'PUT', cookie: first.cookie });
+      assert.equal(wrongMethod.response.status, 405);
+      assert.ok(wrongMethod.response.headers.get('allow').includes(method));
+    }
+    assert.equal((await request('/api/profile', { cookie: first.cookie })).response.status, 200);
+  });
+
+  await t.test('public preview excludes private files for GET and HEAD', async () => {
+    for (const path of ['/server/start.cjs', '/package-lock.json', '/tests/fixtures/auth/init.sql',
+      '/docs/sprint-03/README.md', '/data/js/pitch-b1.js', '/bundle-sizes.json']) {
+      for (const method of ['GET', 'HEAD']) {
+        const response = await fetch(origin + path, { method });
+        assert.equal(response.status, 404, path);
+        assert.equal(await response.text(), '');
+      }
+    }
+    const index = await fetch(origin, { method: 'HEAD' });
+    assert.equal(index.status, 200);
+    assert.equal(index.headers.get('permissions-policy'), 'camera=(), microphone=(self), geolocation=()');
+    assert.equal(index.headers.get('x-content-type-options'), 'nosniff');
+  });
+
+  await t.test('a fresh signup code is scoped to confirmation and can be consumed once', async () => {
+    const email = randomEmail();
+    const registration = await request('/api/auth/register', { method: 'POST', payload: { email, password } });
+    assert.equal(registration.response.status, 202);
+    const { code } = await mailCode(email);
+    const wrongPurpose = await request('/api/auth/reset', { method: 'POST', payload: { email, code, password: newPassword } });
+    assert.equal(wrongPurpose.response.status, 401);
+    assert.equal(wrongPurpose.cookie, undefined);
+    const verify = () => request('/api/auth/confirm', { method: 'POST', payload: { email, code } });
+    const confirmed = await verify();
+    assert.equal(confirmed.response.status, 200);
+    const consumed = await verify();
+    assert.equal(consumed.response.status, 401);
+    assert.equal(consumed.cookie, undefined);
+  });
+
+  await t.test('invalid profile documents leave the saved settings intact', async () => {
+    for (const [type, body, status] of [
+      ['text/plain', '{}', 415], ['application/json', '{', 400], ['application/json', '[]', 400],
+      ['application/json', JSON.stringify({ displayName: 'a'.repeat(4096) }), 413],
+      ['application/json', JSON.stringify({ displayName: 'A', timeZone: 'UTC', dailyGoal: 121 }), 400],
+    ]) {
+      const response = await fetch(origin + '/api/profile', {
+        method: 'PATCH', headers: { Cookie: first.cookie, Origin: origin, 'Content-Type': type }, body,
+      });
+      assert.equal(response.status, status);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      await response.text();
+    }
+    assert.deepEqual((await request('/api/profile', { cookie: first.cookie })).content, first.content);
+  });
+
   await t.test('two sessions access their own settings and reject cross-user fields and requests', async () => {
     const firstSettings = { displayName: 'Người học A', timeZone: 'Asia/Ho_Chi_Minh', dailyGoal: 25 };
     const save = await request('/api/profile', { method: 'PATCH', cookie: first.cookie, payload: firstSettings });
@@ -130,6 +200,46 @@ test('identity through PostgreSQL, Supabase Auth and SMTP', async (t) => {
     assert.equal(foreign.response.status, 403);
     const targetedRead = await request('/api/profile?email=' + firstEmail, { cookie: second.cookie });
     assert.equal(targetedRead.content.user.email, secondEmail);
+  });
+
+  await t.test('switching accounts rotates the cookie and rejects a stale profile form', async () => {
+    const signIn = (email, cookie) => request('/api/auth/sign-in', {
+      method: 'POST', cookie, payload: { email, password },
+    });
+    const firstTab = await signIn(firstEmail);
+    const secondTab = await signIn(secondEmail, firstTab.cookie);
+    assert.equal(firstTab.response.status, 200);
+    assert.equal(secondTab.response.status, 200);
+    assert.notEqual(firstTab.cookie, secondTab.cookie);
+    assert.equal((await request('/api/profile', { cookie: firstTab.cookie })).response.status, 401);
+    const stale = await request('/api/profile', {
+      method: 'PATCH', cookie: secondTab.cookie,
+      payload: { expectedEmail: firstEmail, displayName: 'Old form', timeZone: 'UTC', dailyGoal: 60 },
+    });
+    assert.equal(stale.response.status, 409);
+    assert.deepEqual((await request('/api/profile', { cookie: secondTab.cookie })).content, second.content);
+    await request('/api/auth/sign-out', { method: 'POST', cookie: secondTab.cookie });
+  });
+
+  await t.test('revocation between authentication and a profile write prevents persistence', async () => {
+    const email = randomEmail();
+    const original = await account(email);
+    const login = await request('/api/auth/sign-in', { method: 'POST', payload: { email, password } });
+    assert.equal(login.response.status, 200);
+    const profile = store.profile;
+    store.profile = async (...args) => {
+      if (args[1]) await store.deleteSession(login.cookie.split('=')[1]);
+      return profile(...args);
+    };
+    try {
+      const changed = await request('/api/profile', { method: 'PATCH', cookie: login.cookie,
+        payload: { displayName: 'Expired form', timeZone: 'UTC', dailyGoal: 40 } });
+      assert.equal(changed.response.status, 401);
+      const saved = await request('/api/profile', { cookie: original.cookie });
+      assert.deepEqual(saved.content, original.content);
+    } finally {
+      store.profile = profile;
+    }
   });
 
   await t.test('parallel requests share one refresh and expired application sessions are denied', async () => {
@@ -163,6 +273,11 @@ test('identity through PostgreSQL, Supabase Auth and SMTP', async (t) => {
     });
     assert.equal(reset.response.status, 200, JSON.stringify(reset.content));
     assert.equal((await request('/api/profile', { cookie: first.cookie })).response.status, 401);
+    const reused = await request('/api/auth/reset', {
+      method: 'POST', payload: { email: firstEmail, code: mail.code, password },
+    });
+    assert.equal(reused.response.status, 401);
+    assert.equal(reused.cookie, undefined);
     const oldCredential = await request('/api/auth/sign-in', {
       method: 'POST', payload: { email: firstEmail, password },
     });
@@ -197,6 +312,59 @@ test('identity through PostgreSQL, Supabase Auth and SMTP', async (t) => {
     } finally {
       store.finishPasswordReset = finish;
     }
+  });
+
+  await t.test('stored credentials are protected and refresh cannot change the session owner', async () => {
+    const token = randomBytes(32).toString('base64url');
+    const fixture = { userId: randomUUID(), email: randomEmail(), refreshToken: randomUUID(), expiresAt: 1 };
+    const hash = createHash('sha256').update(token).digest('hex');
+    const now = Date.now();
+    assert.equal(await store.createSession(token, fixture, now + 60000, now, now), true);
+    const { rows: [stored] } = await pool.query(
+      'SELECT token_hash, refresh_token FROM identity_sessions WHERE token_hash = $1', [hash],
+    );
+    assert.notEqual(stored.token_hash, token);
+    assert.equal(Buffer.from(stored.refresh_token, 'base64').includes(Buffer.from(fixture.refreshToken)), false);
+    let refreshes = 0;
+    const differentOwner = async (credential) => {
+      refreshes++;
+      assert.equal(credential, fixture.refreshToken);
+      return { ...fixture, userId: randomUUID(), expiresAt: now + 60000 };
+    };
+    assert.equal(await store.getSession(token, now, differentOwner), null);
+    assert.equal(await store.getSession(token, now, differentOwner), null);
+    assert.equal(refreshes, 1);
+  });
+
+  await t.test('concurrent rate limits share one allowance and reopen at expiry', async () => {
+    const key = randomUUID();
+    const now = Date.now();
+    const results = await Promise.all(Array.from({ length: 8 }, () => store.limit('fixture', key, now, 60000, 5)));
+    assert.equal(results.filter(delay => delay === 0).length, 5);
+    assert.equal(results.filter(delay => delay === 60).length, 3);
+    assert.equal(await store.limit('fixture', key, now + 59999, 60000, 5), 1);
+    assert.equal(await store.limit('fixture', key, now + 60000, 60000, 5), 0);
+  });
+
+  await t.test('a provider outage protects the profile and permits a later retry', async () => {
+    const email = randomEmail();
+    const fixture = await account(email);
+    const hash = createHash('sha256').update(fixture.cookie.split('=')[1]).digest('hex');
+    await pool.query('UPDATE identity_sessions SET refresh_after = 0 WHERE token_hash = $1', [hash]);
+    const normalRefresh = provider.refresh;
+    provider.refresh = async () => { throw new Error('private fixture diagnostic'); };
+    try {
+      const failed = await request('/api/profile', { cookie: fixture.cookie });
+      assert.equal(failed.response.status, 503);
+      assert.equal(failed.response.headers.get('cache-control'), 'no-store');
+      assert.deepEqual(failed.content, { message: 'Dịch vụ tài khoản tạm thời không khả dụng.' });
+      assert.equal(failed.cookie, undefined);
+    } finally {
+      provider.refresh = normalRefresh;
+    }
+    const retried = await request('/api/profile', { cookie: fixture.cookie });
+    assert.equal(retried.response.status, 200);
+    assert.deepEqual(retried.content, fixture.content);
   });
 
   await t.test('failed sign-in attempts are throttled per normalized email', async () => {
@@ -261,4 +429,47 @@ test('identity through PostgreSQL, Supabase Auth and SMTP', async (t) => {
       await browser.close();
     }
   });
+  await t.test('an open Chromium form cannot overwrite the account selected in a second tab', async () => {
+    const emailA = randomEmail();
+    const emailB = randomEmail();
+    await account(emailA);
+    const originalB = await account(emailB);
+    const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+    try {
+      const context = await browser.newContext();
+      await context.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
+      async function openAccount(page) {
+        await page.goto(origin);
+        await page.locator('#account-button').click();
+      }
+      async function login(page, email) {
+        await page.getByLabel('Email', { exact: true }).fill(email);
+        await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
+        await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+        await expect(page.locator('#account-email')).toHaveText(email);
+      }
+      const pageA = await context.newPage();
+      await openAccount(pageA);
+      await login(pageA, emailA);
+      await pageA.getByLabel('Tên hiển thị').fill('From the first tab');
+      const pageB = await context.newPage();
+      await openAccount(pageB);
+      await pageB.getByRole('button', { name: 'Đăng xuất' }).click();
+      await login(pageB, emailB);
+      await pageA.getByRole('button', { name: 'Lưu hồ sơ' }).click();
+      await expect(pageA.getByRole('status')).toContainText('Phiên đã thay đổi');
+      await expect(pageA.locator('#account-email')).toHaveText('');
+      await expect(pageA.getByLabel('Tên hiển thị', { exact: true })).toBeHidden();
+      assert.deepEqual((await request('/api/profile', { cookie: originalB.cookie })).content, originalB.content);
+      await pageB.getByRole('button', { name: 'Đóng hộp thoại tài khoản' }).click();
+      await pageB.route('**/api/auth/status', route => route.fulfill({ status: 503, json: {} }));
+      await pageB.locator('#account-button').click();
+      await expect(pageB.getByRole('status')).toContainText('tạm thời không khả dụng');
+      await expect(pageB.locator('#account-email')).toHaveText('');
+      await expect(pageB.locator('#account-settings')).toBeHidden();
+    } finally {
+      await browser.close();
+    }
+  });
+
 });

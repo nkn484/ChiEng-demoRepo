@@ -49,6 +49,19 @@ Chạy `npm run build` rồi `npm start`. Môi trường Supabase/SMTP được 
 
 Các kiểm tra trên áp dụng cho mã, CI và môi trường tích hợp. Cần xác nhận chính sách Supabase, cấu hình SMTP, TLS và giới hạn yêu cầu ở reverse proxy của môi trường thật trước pilot. Phiên local kiểm tra thay đổi từ provider ở mốc refresh, nên thu hồi từ ngoài ChiEng có thể có độ trễ. Tiến độ vẫn cục bộ theo trình duyệt và sẽ chuyển sang phạm vi tài khoản ở Sprint 4.
 
+### Kiểm thử hồi quy bảo mật ngày 30/11/2026
+
+| Trường hợp | Kết quả mong đợi đã kiểm tra |
+|---|---|
+| Hai tab dùng chung cookie | Khi tab thứ hai đổi tài khoản, lưu biểu mẫu cũ nhận HTTP 409 và hồ sơ tài khoản mới giữ nguyên. Mở lại hộp thoại trong lúc API báo lỗi sẽ ẩn dữ liệu hồ sơ. |
+| Phiên bị thu hồi trong khi lưu | PostgreSQL kiểm tra phiên ở câu lệnh cập nhật. Khi phiên đã bị thu hồi trước câu lệnh đó, API trả 401 và giá trị cũ được giữ lại. |
+| OTP và phiên | GoTrue chỉ chấp nhận mã đúng mục đích. Dùng lại mã đăng ký hoặc khôi phục đã tiêu thụ bị từ chối. Khi nhà cung cấp tạm ngắt trong lúc làm mới phiên, API trả 503 và cho thử lại. Nếu danh tính trả về thay đổi, phiên bị thu hồi. |
+| API và preview | Kiểm tra cả bảy đường dẫn ghi với Origin thiếu, Origin có giá trị `null`, Origin khác và phương thức sai. Kiểm tra kiểu nội dung, kích thước và giá trị hồ sơ. Các tệp cấu hình, fixture nội bộ và dữ liệu ngoài preview trong bộ kiểm thử đều trả 404 với GET và HEAD. |
+| Giới hạn yêu cầu | Với tám thao tác đồng thời trên cùng một khóa có hạn mức năm, đúng năm thao tác được chấp nhận. Cửa sổ tiếp theo mở đúng thời điểm hết hạn. |
+| Mic và nhận dạng | Chromium dùng nguồn âm thanh tổng hợp và bộ nhận dạng mô phỏng. Kiểm tra từ chối quyền, cấp quyền sau khi đã rời bài, rời trang lúc bộ xử lý âm thanh đang chờ, rời hội thoại giữa hai lượt và kết quả đọc chính tả đến muộn. |
+
+Bộ kiểm thử gồm 4 unit test, 9 ca smoke trên Chromium và 18 ca tích hợp danh tính. Các ca tích hợp dùng PostgreSQL, GoTrue, Mailpit và tài khoản riêng cho lần chạy. Trình duyệt gửi `expectedEmail` để phát hiện biểu mẫu cũ. Trường này là tùy chọn cho client API hiện hành. Server luôn lấy tài khoản đích từ cookie phiên. [Kiểm thử danh tính](../../tests/integration/identity.test.cjs) · [Kiểm thử trình duyệt](../../tests/lesson.smoke.spec.cjs)
+
 ## Bàn giao Sprint 4 · Nhập tiến độ khách
 
 Trong Sprint 3, trạng thái học của demo vẫn nằm cục bộ theo origin. Hồ sơ tài khoản là dữ liệu riêng của server. Luồng nhập sau đây là thiết kế cho Sprint 4:

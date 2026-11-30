@@ -135,8 +135,17 @@ function createAccounts({ store, provider, origin, trustedProxyIp, now = Date.no
         if (path === '/api/auth/status') return json(response, 200, { user: null }, headers);
         return json(response, 401, { message: denied().message }, headers);
       }
-      const settings = method === 'PATCH' ? settingsOf(await readJson(request)) : undefined;
-      const profile = await store.profile(identity.userId, settings);
+      let settings;
+      if (method === 'PATCH') {
+        const { expectedEmail, ...fields } = await readJson(request);
+        // A form opened before another tab switched accounts belongs to the old session.
+        if (expectedEmail !== undefined && expectedEmail !== identity.email) {
+          throw new RequestError(409, 'Tài khoản đã thay đổi. Hãy mở lại hồ sơ.');
+        }
+        settings = settingsOf(fields);
+      }
+      const profile = await store.profile(identity.userId, settings, token, now());
+      if (!profile) throw denied();
       return json(response, 200, { user: { email: identity.email, ...profile } });
     }
 

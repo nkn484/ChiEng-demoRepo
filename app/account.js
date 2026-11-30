@@ -48,11 +48,9 @@
     const profile = name === 'profile';
     settings.hidden = !profile;
     for (const input of settings.querySelectorAll('input')) input.disabled = !profile;
-    if (profile) {
-      document.getElementById('account-email').textContent = currentUser.email;
-      field('displayName').value = currentUser.displayName;
-      field('timeZone').value = currentUser.timeZone;
-      field('dailyGoal').value = currentUser.dailyGoal;
+    document.getElementById('account-email').textContent = profile ? currentUser.email : '';
+    for (const name of ['displayName', 'timeZone', 'dailyGoal']) {
+      field(name).value = profile ? currentUser[name] : '';
     }
     for (const link of links) {
       const target = link.dataset.accountMode;
@@ -92,10 +90,10 @@
     try {
       await action();
     } catch (error) {
-      if (error.status === 401 && currentMode === 'profile') {
+      if ([401, 409].includes(error.status) && currentMode === 'profile') {
         currentUser = null;
         launcher.textContent = 'Tài khoản';
-        showMode('sign-in', 'Phiên đã hết hạn. Vui lòng đăng nhập lại.');
+        showMode('sign-in', 'Phiên đã thay đổi. Hãy mở lại mục tài khoản.');
       } else {
         feedback(error.message);
       }
@@ -107,16 +105,15 @@
   }
 
   launcher.addEventListener('click', () => perform(async () => {
-    showMode(currentUser ? 'profile' : 'sign-in');
+    showMode('sign-in', 'Đang kiểm tra phiên đăng nhập…');
     dialog.showModal();
     await updateStatus();
-    showMode(currentUser ? 'profile' : 'sign-in');
+    if (dialog.open) showMode(currentUser ? 'profile' : 'sign-in');
   }));
   document.getElementById('account-close').onclick = () => dialog.close();
   dialog.addEventListener('close', () => {
-    field('password').value = '';
-    field('code').value = '';
-    if (!currentUser) field('email').value = '';
+    showMode('sign-in');
+    field('email').value = '';
   });
 
   for (const link of links) {
@@ -139,6 +136,7 @@
       const mode = currentMode;
       if (mode === 'profile') {
         const result = await request('/api/profile', 'PATCH', {
+          expectedEmail: currentUser.email,
           displayName: field('displayName').value,
           timeZone: field('timeZone').value,
           dailyGoal: field('dailyGoal').valueAsNumber,

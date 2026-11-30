@@ -110,13 +110,15 @@ function createIdentityStore(pool, key) {
         reset_until = 0 WHERE user_id = $1 AND reset_until = $2`, [userId, deadline, now]);
     },
 
-    async profile(userId, settings) {
+    async profile(userId, settings, token, now) {
       const columns = 'display_name AS "displayName", time_zone AS "timeZone", daily_goal AS "dailyGoal"';
       const sql = settings
         ? `UPDATE identity_profiles SET display_name = $2, time_zone = $3, daily_goal = $4
-           WHERE user_id = $1 RETURNING ${columns}`
+           WHERE user_id = $1 AND EXISTS (
+             SELECT 1 FROM identity_sessions WHERE token_hash = $5 AND user_id = $1 AND expires_at > $6
+           ) RETURNING ${columns}`
         : `SELECT ${columns} FROM identity_profiles WHERE user_id = $1`;
-      const values = settings ? [userId, settings.displayName, settings.timeZone, settings.dailyGoal] : [userId];
+      const values = settings ? [userId, settings.displayName, settings.timeZone, settings.dailyGoal, tokenHash(token), now] : [userId];
       const { rows } = await pool.query(sql, values);
       return rows[0];
     },
