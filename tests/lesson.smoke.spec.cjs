@@ -1,47 +1,16 @@
-const path = require('node:path');
 const { expect, test } = require('@playwright/test');
-const lesson = require('./fixtures/lesson.json');
 
 const toneUrl = '/audio/b1/smoke-tone.mp3';
-const fixtureData = new Map([
-  ['b1', lesson],
-  ['b1-chars', {}],
-  ['b1-tts', { m: {} }],
-  ['games-b1', {}],
-  ['hsk', { vocab: [] }],
-  ['hsk-idx', {}],
-  ['hsk-tts', {}],
-]);
 
-test('opens a lesson, plays MP3, grades answers and retains progress', async ({ page, baseURL }) => {
+test.beforeEach(async ({ page, baseURL }) => {
+  await page.route('**/*', route => new URL(route.request().url()).origin === baseURL
+    ? route.continue()
+    : route.abort());
+});
+
+test('opens a lesson, plays MP3, grades answers and retains progress', async ({ page }) => {
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
-
-  // Use the real page and application code with only original test content.
-  await page.route('**/*', async route => {
-    const url = new URL(route.request().url());
-    if (url.origin !== baseURL) return route.abort();
-
-    if (url.pathname === '/index.html' || url.pathname === '/lib/hanzi-writer.min.js') {
-      return route.continue();
-    }
-
-    const dataFile = /^\/data\/js\/([\w-]+)\.js$/.exec(url.pathname);
-    if (dataFile && fixtureData.has(dataFile[1])) {
-      const key = dataFile[1];
-      return route.fulfill({
-        contentType: 'application/javascript',
-        body: `window.__HD[${JSON.stringify(key)}] = ${JSON.stringify(fixtureData.get(key))};`,
-      });
-    }
-    if (url.pathname === toneUrl) {
-      return route.fulfill({
-        contentType: 'audio/mpeg',
-        path: path.join(__dirname, 'fixtures', 'smoke-tone.mp3'),
-      });
-    }
-    return route.fulfill({ status: 404, body: 'Unavailable in smoke test' });
-  });
 
   const book = page.getByRole('button', { name: /Sơ cấp – Quyển 1/ });
   const lessonButton = page.getByRole('button', { name: /Chiếc xe màu xanh/ });
@@ -52,6 +21,7 @@ test('opens a lesson, plays MP3, grades answers and retains progress', async ({ 
   await expect(book).toBeEnabled();
   await book.click();
   await lessonButton.click();
+  await expect(page).toHaveURL(/#\/b1\/0$/);
   await expect(page.getByRole('heading', { name: '蓝色的车' })).toBeVisible();
   await exercise.getByRole('button', { name: 'Nghe cả bài' }).click();
   await expect.poll(() => page.locator('#aud').evaluate(audio => ({
@@ -73,10 +43,38 @@ test('opens a lesson, plays MP3, grades answers and retains progress', async ({ 
   await expect(exercise.locator('.result')).toContainText('Đúng 2/2 (100%)');
 
   await page.reload();
+  await expect(exercise.locator('.tick')).toHaveClass(/\bon\b/);
+  await page.getByRole('button', { name: 'Về trang chủ' }).click();
   await expect(lessonButton).toContainText('100% đã học');
   await lessonButton.click();
   await expect(exercise.locator('.tick')).toHaveClass(/\bon\b/);
   const score = await page.evaluate(() => JSON.parse(localStorage.getItem('hanyu.progress'))?.['b1-1']?.sc?.[0]);
   expect(score).toBe(100);
   expect(pageErrors).toEqual([]);
+});
+
+test('supports browser history and existing block links', async ({ page }) => {
+  const lessonButton = page.getByRole('button', { name: /Chiếc xe màu xanh/ });
+  const lessonHeading = page.getByRole('heading', { name: '蓝色的车' });
+  await page.goto('/index.html');
+  await lessonButton.click();
+  await expect(lessonHeading).toBeVisible();
+  await page.goBack();
+  await expect(lessonButton).toBeVisible();
+  await page.goForward();
+  await expect(lessonHeading).toBeVisible();
+
+  await page.goto('/index.html#/b1/0/0');
+  await expect(page.locator('#b0')).toBeInViewport();
+  await page.goto('/index.html#/b1/999');
+  await expect(lessonButton).toBeVisible();
+});
+
+test('keeps direct loading and old navigation with the fallback flag', async ({ page }) => {
+  await page.goto('/index.html?legacy=1#/b1/0');
+  await expect(page.getByRole('heading', { name: '蓝色的车' })).toBeVisible();
+  await page.getByRole('button', { name: 'Về trang chủ' }).click();
+  await page.getByRole('button', { name: /Chiếc xe màu xanh/ }).click();
+  await expect(page.getByRole('heading', { name: '蓝色的车' })).toBeVisible();
+  await expect(page).toHaveURL(/index\.html\?legacy=1$/);
 });

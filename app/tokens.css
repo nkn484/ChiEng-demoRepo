@@ -1,0 +1,22 @@
+/* Layout: a single reading column (max 860px) of lesson blocks; sticky top bar, fixed bottom audio bar.
+   Signature motif: the 田字格 practice square used for every character display. */
+:root{
+  --paper:#f5f7f4; --card:#ffffff; --ink:#18211e; --muted:#5b6964; --line:#dbe2de;
+  --jade:#1c6b56; --jade-ink:#ffffff; --jade-soft:#e2efe9; --hl:#fbe9a6; --hl-ink:#3d3200;
+  --ok:#23784a; --ok-soft:#dff1e6; --bad:#b4342b; --bad-soft:#f8e1de; --grid:#e3b7ad;
+  --shadow:0 1px 2px rgba(20,40,30,.06),0 4px 14px rgba(20,40,30,.06);
+  --f-ui:"Be Vietnam Pro",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --f-han:"Noto Sans SC","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC","Source Han Sans SC",sans-serif;
+  --f-py:"Noto Sans","Segoe UI","Helvetica Neue",Arial,sans-serif;
+  --r:12px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#0f1513; --card:#17201d; --ink:#e6ece9; --muted:#9aaaa3; --line:#2a3632;
+  --jade:#62c3a2; --jade-ink:#06231a; --jade-soft:#1a2c26; --hl:#4a4116; --hl-ink:#fff3c2;
+  --ok:#6fd39a; --ok-soft:#173326; --bad:#ff8f84; --bad-soft:#3a1d1a; --grid:#6b4440;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 4px 14px rgba(0,0,0,.25); color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#0f1513; --card:#17201d; --ink:#e6ece9; --muted:#9aaaa3; --line:#2a3632;
+  --jade:#62c3a2; --jade-ink:#06231a; --jade-soft:#1a2c26; --hl:#4a4116; --hl-ink:#fff3c2;
+  --ok:#6fd39a; --ok-soft:#173326; --bad:#ff8f84; --bad-soft:#3a1d1a; --grid:#6b4440;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 4px 14px rgba(0,0,0,.25); color-scheme:dark}

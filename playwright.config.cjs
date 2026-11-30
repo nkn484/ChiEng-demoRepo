@@ -5,6 +5,7 @@ const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
 
 module.exports = defineConfig({
   testDir: './tests',
+  testMatch: '**/*.smoke.spec.cjs',
   use: {
     baseURL: origin,
     browserName: 'chromium',
@@ -14,7 +15,7 @@ module.exports = defineConfig({
     screenshot: 'only-on-failure',
   },
   webServer: {
-    command: 'python3 -m http.server 8765 --bind 127.0.0.1',
+    command: 'npm run build && python3 -m http.server 8765 --bind 127.0.0.1 --directory dist/preview',
     url: origin + '/index.html',
     reuseExistingServer: false,
   },
