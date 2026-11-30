@@ -27,6 +27,8 @@ docker compose -p chieng-sprint-3 -f tests/fixtures/auth/compose.yml down -v
 
 Tích hợp dùng PostgreSQL, Supabase Auth (GoTrue) và Mailpit riêng cho kiểm thử. Tất cả tài khoản và email đều là fixture. Test lấy mã từ email SMTP thực, xác nhận không đăng nhập được trước khi xác minh, kiểm tra cách ly hồ sơ, chống sửa từ origin khác, refresh đồng thời, hết hạn và thu hồi phiên khi đăng xuất hoặc đổi mật khẩu. Chromium đi qua giao diện đăng nhập, cập nhật hồ sơ, tải lại và đăng xuất. CI khởi động và dọn các dịch vụ này theo từng lần chạy. [Kiểm thử tích hợp](../../tests/integration/identity.test.cjs) · [Workflow](../../.github/workflows/demo-smoke.yml)
 
+Commit `1797866` đã qua GitHub Actions. Job chạy lint, ba unit test routing, ba smoke test trình duyệt và bảy ca tích hợp identity. Job đã dọn các container thử nghiệm và tạo artifact staging với bài/audio tự tạo. [Kết quả CI](https://github.com/nkn484/ChiEng-demoRepo/actions/runs/46355646740)
+
 Để chạy với Supabase Auth được quản lý, bật xác nhận email và dùng mailer có SMTP hoạt động. Đặt mẫu **Confirm signup** và **Reset password** để gửi mã `{{ .Token }}`, trùng với cách website yêu cầu nhập mã. Cấu hình site URL đúng origin. Backend dùng các biến sau:
 
 - `SUPABASE_URL` và `SUPABASE_PUBLISHABLE_KEY` của dự án.
