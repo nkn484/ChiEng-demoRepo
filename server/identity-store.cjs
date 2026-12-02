@@ -35,7 +35,7 @@ function createIdentityStore(pool, key) {
   }
 
   async function ensureProfile(client, userId) {
-    await client.query('INSERT INTO identity_profiles (user_id) VALUES ($1) ON CONFLICT DO NOTHING', [userId]);
+    await client.query('INSERT INTO public.identity_profiles (user_id) VALUES ($1) ON CONFLICT DO NOTHING', [userId]);
   }
 
   return {
@@ -51,11 +51,11 @@ function createIdentityStore(pool, key) {
       return transaction(async (client) => {
         await ensureProfile(client, session.userId);
         const { rows: [profile] } = await client.query(
-          'SELECT revoked_before, reset_until FROM identity_profiles WHERE user_id = $1 FOR UPDATE',
+          'SELECT revoked_before, reset_until FROM public.identity_profiles WHERE user_id = $1 FOR UPDATE',
           [session.userId],
         );
         if (Number(profile.revoked_before) >= authStartedAt || Number(profile.reset_until) > now) return false;
-        await client.query(`INSERT INTO identity_sessions
+        await client.query(`INSERT INTO public.identity_sessions
           (token_hash, user_id, email, refresh_token, refresh_after, expires_at) VALUES ($1,$2,$3,$4,$5,$6)`,
         [hash, session.userId, session.email, encrypt(session.refreshToken, hash), session.expiresAt, expiresAt]);
         return true;
@@ -66,58 +66,58 @@ function createIdentityStore(pool, key) {
       const hash = tokenHash(token);
       const live = (row) => row && Number(row.expires_at) > now;
       const toIdentity = (row) => ({ userId: row.user_id, email: row.email });
-      const select = `SELECT user_id, email, refresh_after, expires_at FROM identity_sessions WHERE token_hash = $1`;
+      const select = `SELECT user_id, email, refresh_after, expires_at FROM public.identity_sessions WHERE token_hash = $1`;
       const { rows: [active] } = await pool.query(select, [hash]);
       if (!live(active)) return null;
       if (Number(active.refresh_after) > now) return toIdentity(active);
 
       return transaction(async (client) => {
         const { rows: [row] } = await client.query(`SELECT user_id, email, refresh_token, refresh_after, expires_at
-          FROM identity_sessions WHERE token_hash = $1 FOR UPDATE`, [hash]);
+          FROM public.identity_sessions WHERE token_hash = $1 FOR UPDATE`, [hash]);
         if (!live(row)) return null;
         if (Number(row.refresh_after) > now) return toIdentity(row);
 
         const renewed = await refresh(decrypt(row.refresh_token, hash));
         if (!renewed || renewed.userId !== row.user_id || renewed.expiresAt <= now) {
-          await client.query('DELETE FROM identity_sessions WHERE token_hash = $1', [hash]);
+          await client.query('DELETE FROM public.identity_sessions WHERE token_hash = $1', [hash]);
           return null;
         }
-        await client.query(`UPDATE identity_sessions SET email = $2, refresh_token = $3, refresh_after = $4
+        await client.query(`UPDATE public.identity_sessions SET email = $2, refresh_token = $3, refresh_after = $4
           WHERE token_hash = $1`, [hash, renewed.email, encrypt(renewed.refreshToken, hash), renewed.expiresAt]);
         return { userId: row.user_id, email: renewed.email };
       });
     },
 
     async deleteSession(token) {
-      await pool.query('DELETE FROM identity_sessions WHERE token_hash = $1', [tokenHash(token)]);
+      await pool.query('DELETE FROM public.identity_sessions WHERE token_hash = $1', [tokenHash(token)]);
     },
 
     async beginPasswordReset(userId, now) {
       const deadline = now + 5 * 60 * 1000;
       return transaction(async (client) => {
         await ensureProfile(client, userId);
-        const result = await client.query(`UPDATE identity_profiles
+        const result = await client.query(`UPDATE public.identity_profiles
           SET revoked_before = GREATEST(revoked_before, $2), reset_until = $3
           WHERE user_id = $1 AND reset_until <= $2`, [userId, now, deadline]);
         if (!result.rowCount) return null;
-        await client.query('DELETE FROM identity_sessions WHERE user_id = $1', [userId]);
+        await client.query('DELETE FROM public.identity_sessions WHERE user_id = $1', [userId]);
         return deadline;
       });
     },
 
     async finishPasswordReset(userId, deadline, now) {
-      await pool.query(`UPDATE identity_profiles SET revoked_before = GREATEST(revoked_before, $3),
+      await pool.query(`UPDATE public.identity_profiles SET revoked_before = GREATEST(revoked_before, $3),
         reset_until = 0 WHERE user_id = $1 AND reset_until = $2`, [userId, deadline, now]);
     },
 
     async profile(userId, settings, token, now) {
       const columns = 'display_name AS "displayName", time_zone AS "timeZone", daily_goal AS "dailyGoal"';
       const sql = settings
-        ? `UPDATE identity_profiles SET display_name = $2, time_zone = $3, daily_goal = $4
+        ? `UPDATE public.identity_profiles SET display_name = $2, time_zone = $3, daily_goal = $4
            WHERE user_id = $1 AND EXISTS (
-             SELECT 1 FROM identity_sessions WHERE token_hash = $5 AND user_id = $1 AND expires_at > $6
+             SELECT 1 FROM public.identity_sessions WHERE token_hash = $5 AND user_id = $1 AND expires_at > $6
            ) RETURNING ${columns}`
-        : `SELECT ${columns} FROM identity_profiles WHERE user_id = $1`;
+        : `SELECT ${columns} FROM public.identity_profiles WHERE user_id = $1`;
       const values = settings ? [userId, settings.displayName, settings.timeZone, settings.dailyGoal, tokenHash(token), now] : [userId];
       const { rows } = await pool.query(sql, values);
       return rows[0];
@@ -125,7 +125,7 @@ function createIdentityStore(pool, key) {
 
     async limit(kind, identifier, now, windowMs, max) {
       const hash = createHmac('sha256', key).update(kind + '\0' + identifier).digest('hex');
-      const { rows: [row] } = await pool.query(`INSERT INTO identity_rate_limits VALUES ($1, $2, 1)
+      const { rows: [row] } = await pool.query(`INSERT INTO public.identity_rate_limits VALUES ($1, $2, 1)
         ON CONFLICT (rate_key) DO UPDATE SET
           attempts = CASE WHEN identity_rate_limits.reset_at <= $3 THEN 1
                           ELSE least(identity_rate_limits.attempts + 1, $4 + 1) END,
@@ -135,8 +135,8 @@ function createIdentityStore(pool, key) {
     },
 
     async cleanup(now) {
-      await pool.query('DELETE FROM identity_sessions WHERE expires_at <= $1', [now]);
-      await pool.query('DELETE FROM identity_rate_limits WHERE reset_at <= $1', [now]);
+      await pool.query('DELETE FROM public.identity_sessions WHERE expires_at <= $1', [now]);
+      await pool.query('DELETE FROM public.identity_rate_limits WHERE reset_at <= $1', [now]);
     },
   };
 }

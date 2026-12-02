@@ -29,14 +29,7 @@ Tích hợp dùng PostgreSQL, Supabase Auth (GoTrue) và Mailpit riêng cho ki�
 
 Commit `1797866` đã qua GitHub Actions. Job chạy lint, ba unit test routing, ba smoke test trình duyệt và bảy ca tích hợp identity. Job đã dọn các container thử nghiệm và tạo artifact staging với bài/audio tự tạo. [Kết quả CI](https://github.com/nkn484/ChiEng-demoRepo/actions/runs/46355646740)
 
-Để chạy với Supabase Auth được quản lý, bật xác nhận email và dùng mailer có SMTP hoạt động. Đặt mẫu **Confirm signup** và **Reset password** để gửi mã `{{ .Token }}`, trùng với cách website yêu cầu nhập mã. Cấu hình site URL đúng origin. Backend dùng các biến sau:
-
-- `SUPABASE_URL` và `SUPABASE_PUBLISHABLE_KEY` của dự án.
-- `DATABASE_URL` kết nối PostgreSQL của ứng dụng. Backend yêu cầu `sslmode=verify-full` cho kết nối PostgreSQL ngoài loopback. Backend áp dụng migration khi khởi động.
-- `SESSION_TOKEN_KEY` là 32 byte ngẫu nhiên mã hóa Base64. Dùng cùng giá trị bí mật giữa các instance. Quay vòng khóa cần thu hồi các phiên đang lưu bằng khóa cũ.
-- `APP_ORIGIN` là HTTPS origin của website, hoặc HTTP loopback cho phát triển. `PORT` mặc định là 3000, `BIND_ADDRESS` mặc định là 127.0.0.1. Với reverse proxy, nếu cấu hình `TRUST_PROXY_IP`, proxy phải ghi đè header `X-Real-IP` bằng địa chỉ nguồn đã xác minh. Khi bỏ cấu hình này, backend giới hạn theo địa chỉ kết nối trực tiếp.
-
-Chạy `npm run build` rồi `npm start`. Môi trường Supabase/SMTP được quản lý và TLS ở địa chỉ triển khai chưa được xác nhận trong lần kiểm thử này. Kết quả hiện có dùng các dịch vụ tích hợp cục bộ.
+Quy trình Supabase managed gồm so sánh và áp dụng cấu hình Auth, cài SMTP/URL, chạy migration bằng vai trò riêng, kiểm tra quyền bằng tài khoản runtime và diễn tập khôi phục. Bảng bằng chứng ghi riêng các phép đo còn cần staging. Khi dùng reverse proxy, chỉ đặt `TRUST_PROXY_IP` nếu proxy ghi đè `X-Real-IP` bằng địa chỉ nguồn đã xác minh. [Cấu hình Supabase và nghiệm thu vận hành](../../supabase/README.md)
 
 ## Rà soát bảo mật Sprint 2–3
 

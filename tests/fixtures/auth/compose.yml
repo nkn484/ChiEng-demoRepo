@@ -20,13 +20,9 @@ services:
 
   templates:
     image: busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
-    command:
-      - sh
-      - -ec
-      - |
-        mkdir -p /tmp/templates
-        printf '%s\n' '<p>ChiEng code: {{ .Token }}</p>' > /tmp/templates/code.html
-        exec httpd -f -p 8080 -h /tmp/templates
+    volumes:
+      - ../../../supabase/templates/code.html:/www/code.html:ro
+    command: ["httpd", "-f", "-p", "8080", "-h", "/www"]
 
   auth:
     image: supabase/gotrue:v2.186.0@sha256:f2112b9289422f205df4ea15b8b550d425ae42528ea54521faa32cc7b62490de
@@ -51,6 +47,13 @@ services:
       GOTRUE_JWT_SECRET: local-only-identity-tests-signing-secret
       GOTRUE_JWT_EXP: "3600"
       GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_EXTERNAL_PHONE_ENABLED: "false"
+      GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED: "false"
+      GOTRUE_PASSWORD_MIN_LENGTH: "12"
+      GOTRUE_MAILER_OTP_LENGTH: "8"
+      GOTRUE_MAILER_OTP_EXP: "600"
+      GOTRUE_SECURITY_REFRESH_TOKEN_ROTATION_ENABLED: "true"
+      GOTRUE_SECURITY_REFRESH_TOKEN_REUSE_INTERVAL: "10"
       GOTRUE_MAILER_AUTOCONFIRM: "false"
       GOTRUE_SMTP_HOST: mail
       GOTRUE_SMTP_PORT: "1025"

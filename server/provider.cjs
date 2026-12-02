@@ -6,7 +6,7 @@ function createProvider(url, key) {
   function createAuth() {
     return new AuthClient({
       url,
-      headers: { apikey: key, Authorization: `Bearer ${key}` },
+      headers: { apikey: key },
       autoRefreshToken: false,
       persistSession: false,
       detectSessionInUrl: false,

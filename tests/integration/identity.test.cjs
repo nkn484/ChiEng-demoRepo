@@ -9,6 +9,7 @@ const { chromium, expect } = require('@playwright/test');
 const { Pool } = require('pg');
 const { createApp } = require('../../server/app.cjs');
 const { createIdentityStore } = require('../../server/identity-store.cjs');
+const { migrationSql, verifyDatabase, verifyAuthSettings } = require('../../server/supabase.cjs');
 const { createProvider } = require('../../server/provider.cjs');
 
 const origin = 'http://127.0.0.1:58765';
@@ -37,7 +38,7 @@ async function mailCode(email, except) {
     for (const entry of list.messages) {
       if (entry.ID === except) continue;
       const message = await (await fetch(mailUrl + '/api/v1/message/' + entry.ID)).json();
-      const code = /ChiEng code:\s*(\d{6,10})/.exec(message.Text + message.HTML)?.[1];
+      const code = /Mã ChiEng của bạn:\s*<strong>(\d{8})<\/strong>/.exec(message.HTML)?.[1];
       if (code) return { id: entry.ID, code };
     }
     return null;
@@ -70,8 +71,38 @@ test('identity through PostgreSQL, Supabase Auth and SMTP', async (t) => {
     refreshes++;
     return refresh(...args);
   };
-  const store = createIdentityStore(pool, randomBytes(32));
-  await store.migrate(await readFile(join(__dirname, '../../server/migrations/001-identity.sql'), 'utf8'));
+  const adminStore = createIdentityStore(pool, randomBytes(32));
+  const legacy = await readFile(join(__dirname, '../../server/migrations/001-identity.sql'), 'utf8');
+  await adminStore.migrate(legacy);
+  const existingUser = randomUUID();
+  await pool.query('INSERT INTO public.identity_profiles (user_id) VALUES ($1)', [existingUser]);
+  await adminStore.migrate(migrationSql());
+  await adminStore.migrate(migrationSql());
+  const runtime = new Pool({ connectionString: 'postgres://chieng_runtime:fixture-runtime-only@127.0.0.1:55439/postgres' });
+  t.after(() => runtime.end());
+  const store = createIdentityStore(runtime, randomBytes(32));
+
+  await t.test('migration preserves profiles and enforces the managed runtime role and API grants', async () => {
+    await verifyDatabase(runtime);
+    await assert.rejects(verifyDatabase(pool), /runtime role/);
+    assert.equal((await store.profile(existingUser)).dailyGoal, 10);
+    const grants = await pool.query(`SELECT rolname,
+      has_table_privilege(rolname, 'public.identity_sessions', 'SELECT') AS readable
+      FROM pg_roles WHERE rolname IN ('anon', 'authenticated', 'service_role')`);
+    assert.equal(grants.rowCount, 3);
+    assert.ok(grants.rows.every(role => !role.readable));
+    const inspection = await pool.connect();
+    try {
+      await inspection.query('BEGIN');
+      await inspection.query('GRANT SELECT ON public.identity_sessions TO authenticated');
+      await inspection.query('SET LOCAL ROLE chieng_runtime');
+      await assert.rejects(verifyDatabase(inspection), /privileges or row policies/);
+    } finally {
+      await inspection.query('ROLLBACK');
+      inspection.release();
+    }
+    await verifyAuthSettings(authUrl, 'fixture-only-publishable-key');
+  });
   const server = createApp({ assetRoot: join(__dirname, '../../dist/preview'), store, provider, origin });
   server.listen(58765, '127.0.0.1');
   await once(server, 'listening');
