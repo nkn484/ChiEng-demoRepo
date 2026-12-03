@@ -23,6 +23,8 @@
   let currentUser = null;
   let currentMode = 'sign-in';
   let busy = false;
+  let statusGeneration = 0;
+  let displayedEmail = null;
 
   function feedback(text = '') {
     message.textContent = text;
@@ -47,6 +49,8 @@
     }
     const profile = name === 'profile';
     settings.hidden = !profile;
+    displayedEmail = profile ? currentUser.email : null;
+    window.ChiEngProgress.showImportFor(displayedEmail);
     for (const input of settings.querySelectorAll('input')) input.disabled = !profile;
     document.getElementById('account-email').textContent = profile ? currentUser.email : '';
     for (const name of ['displayName', 'timeZone', 'dailyGoal']) {
@@ -76,8 +80,11 @@
   }
 
   async function updateStatus() {
+    const generation = ++statusGeneration;
     const result = await request('/api/auth/status');
+    if (generation !== statusGeneration) return;
     currentUser = result.user;
+    window.ChiEngProgress.setAccount(result.accountId, currentUser?.email);
     launcher.textContent = currentUser ? 'Hồ sơ' : 'Tài khoản';
     launcher.hidden = false;
   }
@@ -92,6 +99,7 @@
     } catch (error) {
       if ([401, 409].includes(error.status) && currentMode === 'profile') {
         currentUser = null;
+        window.ChiEngProgress.setAccount(null);
         launcher.textContent = 'Tài khoản';
         showMode('sign-in', 'Phiên đã thay đổi. Hãy mở lại mục tài khoản.');
       } else {
@@ -122,7 +130,10 @@
       if (target !== 'sign-out') return showMode(target);
       return perform(async () => {
         await request('/api/auth/sign-out', 'POST');
+        statusGeneration++;
+        store.set('session-change', crypto.randomUUID());
         currentUser = null;
+        window.ChiEngProgress.setAccount(null);
         field('email').value = '';
         launcher.textContent = 'Tài khoản';
         showMode('sign-in', 'Đã đăng xuất.');
@@ -136,7 +147,7 @@
       const mode = currentMode;
       if (mode === 'profile') {
         const result = await request('/api/profile', 'PATCH', {
-          expectedEmail: currentUser.email,
+          expectedEmail: displayedEmail,
           displayName: field('displayName').value,
           timeZone: field('timeZone').value,
           dailyGoal: field('dailyGoal').valueAsNumber,
@@ -153,11 +164,18 @@
       if (mode === 'register') return showMode('confirm', 'Nếu có thể đăng ký bằng email này, bạn sẽ nhận mã xác nhận.');
       if (mode === 'forgot') return showMode('reset', 'Nếu email có tài khoản, bạn sẽ nhận mã khôi phục.');
       if (mode === 'reset') return showMode('sign-in', 'Đã đặt lại mật khẩu. Vui lòng đăng nhập lại.');
+      statusGeneration++;
+      store.set('session-change', crypto.randomUUID());
       currentUser = result.user;
+      window.ChiEngProgress.setAccount(result.accountId, currentUser.email);
       launcher.textContent = 'Hồ sơ';
       showMode('profile');
     });
   });
 
+  window.addEventListener('storage', event => {
+    if (event.key === 'hanyu.session-change') updateStatus().catch(() => {});
+  });
+  window.addEventListener('chieng-session-check', () => updateStatus().catch(() => {}));
   updateStatus().catch(() => {}); // A static or offline package still supports guest learning.
 })();

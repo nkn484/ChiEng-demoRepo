@@ -7,6 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231c6b56'/%3E%3Ctext x='32' y='45' font-size='38' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='700'%3E%E6%B1%89%3C/text%3E%3C/svg%3E">
 <meta name="theme-color" content="#1c6b56">
 <style>[hidden]{display:none!important}img{max-width:100%}body{margin:0}</style>
+<meta name="chieng-progress-edition" content="demo-v1">
 <meta name="chieng-package" content="static">
 </head>
 <body>
@@ -28,6 +29,8 @@
   </div>
 </div></header>
 <main id="app"></main>
+<p id="progress-status" aria-live="polite" hidden></p>
+<button type="button" class="btn sm" id="guest-export" hidden>Xuất tiến độ khách</button>
 <div class="abar" id="abar" hidden><div class="abar-in">
   <button class="pbtn" id="a-play" aria-label="Phát/tạm dừng"></button>
   <div class="ainfo"><div class="tt" id="a-title"></div><input type="range" id="a-seek" min="0" max="1000" value="0" aria-label="Tua"><span class="atime" id="a-time">0:00</span></div>
@@ -53,6 +56,14 @@
     </div>
     <button class="btn pri" type="submit" id="account-submit"></button>
   </form>
+  <section id="progress-import" hidden>
+    <label>Nguồn tiến độ cũ <select id="progress-edition">
+      <option value="demo-v1">Giáo trình demo</option><option value="sample-v1">Bài mẫu tự tạo</option>
+    </select></label>
+    <label>Chọn tệp tiến độ khách <input id="progress-file" type="file" accept=".json,application/json"></label>
+    <p id="import-summary"></p>
+    <button type="button" id="import-progress" class="btn sm">Nhập tiến độ vào tài khoản này</button>
+  </section>
   <div class="account-links">
     <button class="btn sm" type="button" data-account-mode="sign-in">Đăng nhập</button>
     <button class="btn sm" type="button" data-account-mode="register">Tạo tài khoản</button>
@@ -74,6 +85,8 @@
 <script defer src="app/hsk.js"></script>
 <script defer src="app/routes.js"></script>
 <script defer src="app/shell.js"></script>
+<script defer src="app/progress-model.js"></script>
+<script defer src="app/progress.js"></script>
 <script defer src="app/account.js"></script>
 
 </body>

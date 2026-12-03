@@ -50,7 +50,7 @@ function identityConfig(env) {
 }
 
 function migrationSql() {
-  const files = ['001-identity.sql', '002-identity-access.sql'];
+  const files = ['001-identity.sql', '002-identity-access.sql', '003-progress.sql'];
   return ['SET LOCAL search_path = public', ...files.map(file =>
     readFileSync(join(__dirname, 'migrations', file), 'utf8'))].join(';\n');
 }
@@ -72,7 +72,7 @@ async function verifyDatabase(pool) {
   const { rows } = await pool.query(`SELECT c.relname, c.relrowsecurity,
     pg_get_userbyid(c.relowner) = current_user AS owns_table,
     has_table_privilege(c.oid, 'SELECT') AND has_table_privilege(c.oid, 'INSERT')
-      AND has_table_privilege(c.oid, 'UPDATE') AS can_write,
+      AS can_write, has_table_privilege(c.oid, 'UPDATE') AS can_update,
     has_table_privilege(c.oid, 'DELETE') AS can_delete,
     has_table_privilege(c.oid, 'TRUNCATE,REFERENCES,TRIGGER') AS excess,
     EXISTS (SELECT FROM pg_policy p WHERE p.polrelid = c.oid AND p.polname = 'chieng_backend'
@@ -81,9 +81,10 @@ async function verifyDatabase(pool) {
       AND (has_table_privilege(r.oid, c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
         OR has_any_column_privilege(r.oid, c.oid, 'SELECT,INSERT,UPDATE,REFERENCES'))) AS exposed
     FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
-      AND c.relname IN ('identity_profiles','identity_sessions','identity_rate_limits')`);
-  if (rows.length !== 3 || rows.some(row => !row.relrowsecurity || row.owns_table || !row.can_write ||
-      row.can_delete !== (row.relname !== 'identity_profiles') || row.excess || !row.backend_policy || row.exposed)) {
+      AND c.relname IN ('identity_profiles','identity_sessions','identity_rate_limits','learning_progress','progress_operations')`);
+  if (rows.length !== 5 || rows.some(row => !row.relrowsecurity || row.owns_table || !row.can_write ||
+      row.can_update !== (row.relname !== 'progress_operations') ||
+      row.can_delete !== ['identity_sessions', 'identity_rate_limits'].includes(row.relname) || row.excess || !row.backend_policy || row.exposed)) {
     throw new Error('Identity table privileges or row policies require review');
   }
 }

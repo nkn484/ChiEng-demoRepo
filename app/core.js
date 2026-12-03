@@ -69,8 +69,11 @@ $('#t-py').onclick=()=>{prefs.py=!prefs.py;store.set('prefs',prefs);applyPrefs()
 $('#t-vi').onclick=()=>{prefs.vi=!prefs.vi;store.set('prefs',prefs);applyPrefs()};
 $('#t-voice').onclick=()=>voicePanel();
 applyPrefs();
-const prog=store.get('progress',{});
+let prog=store.get('progress',{});
 const lkey=(bk,n)=>bk+'-'+n;
 function P(bk,n){return prog[lkey(bk,n)]||(prog[lkey(bk,n)]={done:{},sc:{},test:null})}
-function saveProg(){store.set('progress',prog)}
+function saveProg(){
+  if(window.ChiEngProgress?.hasAccount()) window.ChiEngProgress.capture();
+  else {store.set('progress',prog);window.ChiEngProgress?.guestChanged()}
+}
 function markDone(bi){if(!S.lesson)return;const p=P(S.book,S.lesson.num);if(p.done[bi])return;p.done[bi]=1;saveProg();const t=document.querySelector(`[data-bi="${bi}"] .tick`);if(t){t.classList.add('on');t.innerHTML=IC.check}const c=document.querySelector(`.toc [data-go="${bi}"]`);if(c)c.classList.add('done')}

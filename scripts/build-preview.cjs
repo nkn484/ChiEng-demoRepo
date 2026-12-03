@@ -8,6 +8,7 @@ const root = fs.realpathSync(path.join(__dirname, '..'));
 const dist = path.join(root, 'dist');
 const output = path.join(dist, 'preview');
 const entry = fs.readFileSync(path.join(root, 'index.html'), 'utf8')
+  .replace('name="chieng-progress-edition" content="demo-v1"', 'name="chieng-progress-edition" content="sample-v1"')
   .replace(/^<link [^\n]*href="https:\/\/fonts\.(?:googleapis|gstatic)\.com[^"]*"[^\n]*>\n/gm, '')
   .replace(
     '<meta charset="utf-8">',

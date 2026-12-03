@@ -697,6 +697,12 @@ table.tgrid td,table.tgrid th{padding:4px 6px}.tgrid .pyb{width:100%}
 #account-form { display: grid; gap: 12px; margin-top: 12px; }
 #account-form label { display: grid; gap: 4px; }
 #account-form input { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); font: inherit; }
+#progress-import { display: grid; gap: 10px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+#progress-import label { display: grid; gap: 4px; }
+#progress-import select, #progress-file { max-width: 100%; font: inherit; }
+#import-summary { margin: 0; overflow-wrap: anywhere; }
+#progress-status, #guest-export { margin: 10px auto 24px; text-align: center; }
+#guest-export { display: block; }
 #account-settings { display: grid; gap: 12px; }
 #account-email { margin: 0; overflow-wrap: anywhere; }
 .account-links { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }

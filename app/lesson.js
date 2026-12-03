@@ -14,6 +14,8 @@ async function loadChars(bk){
 }
 function lessonPct(bk,L){const p=prog[lkey(bk,L.num)];if(!p)return 0;return Math.round(Object.keys(p.done).length/L.blocks.length*100)}
 
+function bookPct(bk, data){return Math.round(data.reduce((sum,L)=>sum+lessonPct(bk,L),0)/data.length)}
+
 /* ---------- views: home ---------- */
 async function renderHome(){
   S.view='home';S.lesson=null;stopAudio();$('#crumb').textContent='';
@@ -29,7 +31,7 @@ async function renderHome(){
   for(const n of lv.books){
     const bk=lv.id+n;const data=await loadBook(bk);
     if (!wrap.isConnected) return;
-    const el=h(`<button class="book" ${data?'':'disabled'}><span class="n">${NUMZH[n]}</span><span class="t">${lv.name} – Quyển ${n}</span><span class="s">${data?data.filter(L=>L.num).length+' bài'+(data.some(L=>!L.num)?' + mở đầu':''):'Đang biên soạn'}</span>${data?`<span class="bar"><i style="width:${Math.round(data.reduce((s,L)=>s+lessonPct(bk,L),0)/data.length)}%"></i></span>`:''}</button>`);
+    const el=h(`<button class="book" ${data?'':'disabled'}><span class="n">${NUMZH[n]}</span><span class="t">${lv.name} – Quyển ${n}</span><span class="s">${data?data.filter(L=>L.num).length+' bài'+(data.some(L=>!L.num)?' + mở đầu':''):'Đang biên soạn'}</span>${data?`<span class="bar"><i style="width:${bookPct(bk,data)}%"></i></span>`:''}</button>`);
     if(data)el.onclick=()=>{S.book=bk;renderBookList()};
     wrap.appendChild(el);
   }

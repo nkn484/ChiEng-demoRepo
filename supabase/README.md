@@ -26,15 +26,15 @@ CREATE ROLE chieng_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATI
 \password chieng_runtime
 ```
 
-Ghi mật khẩu vừa cấp vào secret backend. Nếu vai trò đã tồn tại, kiểm tra thuộc tính và quyền trước khi dùng lại. Chạy hai migration trong một giao dịch dưới tài khoản migration. Khóa dùng chung với quy trình khởi tạo cục bộ.
+Ghi mật khẩu vừa cấp vào secret backend. Nếu vai trò đã tồn tại, kiểm tra thuộc tính và quyền trước khi dùng lại. Chạy các migration trong một giao dịch dưới tài khoản migration. Khóa dùng chung với quy trình khởi tạo cục bộ.
 
 ```sh
 PGSERVICE=chieng_migration psql -X -v ON_ERROR_STOP=1 --single-transaction \
   -c 'SELECT pg_advisory_xact_lock(932608157)' -c 'SET LOCAL search_path = public' \
-  -f server/migrations/001-identity.sql -f server/migrations/002-identity-access.sql
+  -f server/migrations/001-identity.sql -f server/migrations/002-identity-access.sql -f server/migrations/003-progress.sql
 ```
 
-Migration giữ dữ liệu cũ, bật RLS trên ba bảng `public.identity_*` của ChiEng và thu hồi quyền bảng từ `PUBLIC`, `anon`, `authenticated`, `service_role`. RLS cho vai trò backend làm việc trên các hàng của ứng dụng. Backend xác định người dùng từ phiên và kiểm tra quyền sở hữu ở truy vấn. Vai trò runtime được đọc/thêm/sửa hồ sơ, quản lý phiên và bộ đếm, không có quyền xóa hồ sơ hoặc thay đổi schema. Tài khoản migration giữ quyền DDL riêng. Nếu dự án cũ có quyền kế thừa hoặc quyền cấp theo từng cột, kiểm tra sẽ báo lỗi để quản trị viên xử lý đúng quyền trên dự án đó. [Migration phân quyền](../server/migrations/002-identity-access.sql)
+Migration giữ dữ liệu cũ, bật RLS trên ba bảng `public.identity_*` và hai bảng tiến độ của ChiEng và thu hồi quyền bảng từ `PUBLIC`, `anon`, `authenticated`, `service_role`. RLS cho vai trò backend làm việc trên các hàng của ứng dụng. Backend xác định người dùng từ phiên và kiểm tra quyền sở hữu ở truy vấn. Vai trò runtime được đọc/thêm/sửa hồ sơ, quản lý phiên và bộ đếm, không có quyền xóa hồ sơ hoặc thay đổi schema. Với tiến độ, runtime chỉ đọc/thêm biên nhận và đọc/thêm/sửa kết quả tổng hợp. Tài khoản migration giữ quyền DDL riêng. Nếu dự án cũ có quyền kế thừa hoặc quyền cấp theo từng cột, kiểm tra sẽ báo lỗi để quản trị viên xử lý đúng quyền trên dự án đó. [Migration phân quyền](../server/migrations/002-identity-access.sql)
 
 ## 3. Kết nối backend và xác minh
 

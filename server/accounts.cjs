@@ -2,6 +2,10 @@ const { randomBytes } = require('node:crypto');
 const { isIP } = require('node:net');
 const { ProviderRejection } = require('./provider.cjs');
 
+const { validItem } = require('../app/progress-model.js');
+const { ProgressConflict } = require('./identity-store.cjs');
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const sessionLifetime = 7 * 86400;
 const quarterHour = 15 * 60 * 1000;
 const credentialPaths = new Set([
@@ -9,7 +13,7 @@ const credentialPaths = new Set([
 ]);
 const writeMethods = new Map([
   ...[...credentialPaths, '/api/auth/sign-out'].map((path) => [path, 'POST']),
-  ['/api/profile', 'PATCH'],
+  ['/api/profile', 'PATCH'], ['/api/progress', 'POST'],
 ]);
 
 class RequestError extends Error {
@@ -121,7 +125,7 @@ function createAccounts({ store, provider, origin, trustedProxyIp, now = Date.no
       return json(response, 200, { ok: true }, { 'Set-Cookie': cookie('', 0) });
     }
 
-    if (path === '/api/profile' || path === '/api/auth/status') {
+    if (path === '/api/profile' || path === '/api/auth/status' || path === '/api/progress') {
       const identity = token && await store.getSession(token, now(), async (refreshToken) => {
         try {
           return await provider.refresh(refreshToken);
@@ -131,9 +135,28 @@ function createAccounts({ store, provider, origin, trustedProxyIp, now = Date.no
         }
       });
       if (!identity) {
-        const headers = token ? { 'Set-Cookie': cookie('', 0) } : undefined;
+        const headers = token && path !== '/api/progress' ? { 'Set-Cookie': cookie('', 0) } : undefined;
         if (path === '/api/auth/status') return json(response, 200, { user: null }, headers);
         return json(response, 401, { message: denied().message }, headers);
+      }
+      if (path === '/api/progress') {
+        if (request.headers['x-progress-account'] !== identity.userId) {
+          return json(response, 409, { code: 'account_changed', message: 'Tài khoản đồng bộ đã thay đổi.' });
+        }
+        let operations;
+        if (method === 'POST') {
+          await throttle('progress:account', identity.userId, 600);
+          const data = await readJson(request);
+          operations = data.operations;
+          if (Object.keys(data).some(key => !['version','operations'].includes(key)) ||
+              data.version !== 1 || !Array.isArray(operations) || !operations.length || operations.length > 20 ||
+              operations.some(op => !validItem(op) || typeof op.operation_id !== 'string' || !uuid.test(op.operation_id) ||
+                (op.source !== undefined && !['guest_import','practice'].includes(op.source)) ||
+                Object.keys(op).some(key => !['key','done','score','operation_id','source'].includes(key)))) throw invalid();
+        }
+        const result = await store.progress(identity.userId, token, operations, now);
+        if (!result) throw denied();
+        return json(response, 200, result);
       }
       let settings;
       if (method === 'PATCH') {
@@ -146,7 +169,7 @@ function createAccounts({ store, provider, origin, trustedProxyIp, now = Date.no
       }
       const profile = await store.profile(identity.userId, settings, token, now());
       if (!profile) throw denied();
-      return json(response, 200, { user: { email: identity.email, ...profile } });
+      return json(response, 200, { accountId: identity.userId, user: { email: identity.email, ...profile } });
     }
 
     const peer = request.socket.remoteAddress || 'unknown';
@@ -193,7 +216,7 @@ function createAccounts({ store, provider, origin, trustedProxyIp, now = Date.no
       if (!await store.createSession(newToken, session, expiresAt, startedAt, now())) throw denied();
       if (token) await store.deleteSession(token);
       const profile = await store.profile(session.userId);
-      return json(response, 200, { user: { email: session.email, ...profile } }, {
+      return json(response, 200, { accountId: session.userId, user: { email: session.email, ...profile } }, {
         'Set-Cookie': cookie(newToken, sessionLifetime),
       });
     } catch (error) {
@@ -207,7 +230,7 @@ function createAccounts({ store, provider, origin, trustedProxyIp, now = Date.no
   return async (request, response, path) => {
     try {
       const method = request.method;
-      const readable = path === '/api/profile' || path === '/api/auth/status';
+      const readable = ['/api/profile', '/api/auth/status', '/api/progress'].includes(path);
       const writable = writeMethods.get(path);
       if (!readable && !writable) throw new RequestError(404, 'Không tìm thấy.');
       if (!(readable && method === 'GET') && !(writable && method === writable)) {
@@ -220,6 +243,7 @@ function createAccounts({ store, provider, origin, trustedProxyIp, now = Date.no
       }
       await publicRequest(path, method, request, response, incomingToken(request));
     } catch (error) {
+      if (error instanceof ProgressConflict) return json(response, 409, { message: 'Mã thao tác đã dùng cho dữ liệu khác.' });
       if (error instanceof RequestError) return json(response, error.status, { message: error.message }, error.headers);
       console.error('Identity operation failed', { path });
       return json(response, 503, { message: 'Dịch vụ tài khoản tạm thời không khả dụng.' });

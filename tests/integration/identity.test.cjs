@@ -127,6 +127,10 @@ test('identity through PostgreSQL, Supabase Auth and SMTP', async (t) => {
   const first = await account(firstEmail);
   const second = await account(secondEmail);
 
+  await require('./progress-cases.cjs').progressCases(t, {
+    origin, account, randomEmail, request, password, other: second, pool,
+  });
+
   await t.test('guest can learn and confirmed accounts have distinct sessions', async () => {
     const guestPage = await fetch(origin + '/index.html');
     assert.equal(guestPage.status, 200);

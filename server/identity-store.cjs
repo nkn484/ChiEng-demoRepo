@@ -123,6 +123,39 @@ function createIdentityStore(pool, key) {
       return rows[0];
     },
 
+    async progress(userId, token, operations, now) {
+      return transaction(async client => {
+        // Use the password reset lock order. Serialize batches for one account across devices.
+        if (operations) await client.query('SELECT 1 FROM public.identity_profiles WHERE user_id=$1 FOR UPDATE', [userId]);
+        const active = await client.query(`SELECT 1 FROM public.identity_sessions
+          WHERE user_id=$1 AND token_hash=$2 AND expires_at>$3 FOR SHARE`, [userId, tokenHash(token), now()]);
+        if (!active.rowCount) return null;
+        const receipts = [];
+        for (const op of operations || []) {
+          const values = [userId, op.operation_id, op.key, op.done, op.score, op.source || 'practice'];
+          const receipt = await client.query(`INSERT INTO public.progress_operations
+            (user_id,operation_id,item_key,done,score,source) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`, values);
+          if (!receipt.rowCount) {
+            const match = await client.query(`SELECT 1 FROM public.progress_operations WHERE user_id=$1
+              AND operation_id=$2 AND item_key=$3 AND done=$4 AND score IS NOT DISTINCT FROM $5 AND source=$6`, values);
+            if (!match.rowCount) throw new ProgressConflict();
+            receipts.push({ operation_id: op.operation_id, duplicate: true });
+            continue;
+          }
+          await client.query(`INSERT INTO public.learning_progress AS p (user_id,item_key,done,score)
+            VALUES ($1,$2,$3,$4) ON CONFLICT (user_id,item_key) DO UPDATE
+            SET done=p.done OR EXCLUDED.done, score=GREATEST(p.score,EXCLUDED.score), version=p.version+1
+            WHERE (EXCLUDED.done AND NOT p.done) OR (EXCLUDED.score IS NOT NULL
+              AND (p.score IS NULL OR EXCLUDED.score>p.score))`, [userId, op.key, op.done, op.score]);
+          receipts.push({ operation_id: op.operation_id, duplicate: false });
+        }
+        const { rows: items } = await client.query(`SELECT item_key AS key, done, score, version
+          FROM public.learning_progress WHERE user_id=$1 ORDER BY item_key`, [userId]);
+        const duplicates = receipts.filter(receipt => receipt.duplicate).length;
+        return { items, receipts, accepted: receipts.length - duplicates, duplicates };
+      });
+    },
+
     async limit(kind, identifier, now, windowMs, max) {
       const hash = createHmac('sha256', key).update(kind + '\0' + identifier).digest('hex');
       const { rows: [row] } = await pool.query(`INSERT INTO public.identity_rate_limits VALUES ($1, $2, 1)
@@ -141,4 +174,6 @@ function createIdentityStore(pool, key) {
   };
 }
 
-module.exports = { createIdentityStore };
+class ProgressConflict extends Error {}
+
+module.exports = { createIdentityStore, ProgressConflict };
