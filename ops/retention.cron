@@ -1,0 +1,2 @@
+# Install under the service identity, with secrets supplied by the process manager.
+17 2 * * * cd /app && /usr/local/bin/node scripts/retention.mjs

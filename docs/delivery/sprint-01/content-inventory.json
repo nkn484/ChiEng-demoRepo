@@ -1,0 +1,50 @@
+{
+  "entry": "index.html",
+  "entryBytes": 329807,
+  "assets": {
+    "audio": {
+      "files": 217,
+      "bytes": 168174355
+    },
+    "data/js": {
+      "files": 28,
+      "bytes": 28060501
+    },
+    "pics": {
+      "files": 206,
+      "bytes": 3439251
+    },
+    "lib": {
+      "files": 1,
+      "bytes": 36968
+    }
+  },
+  "books": [
+    {
+      "id": "b1",
+      "lessons": 10,
+      "introductions": 1,
+      "blocks": 233
+    },
+    {
+      "id": "b2",
+      "lessons": 10,
+      "introductions": 0,
+      "blocks": 186
+    },
+    {
+      "id": "b3",
+      "lessons": 10,
+      "introductions": 0,
+      "blocks": 201
+    },
+    {
+      "id": "b4",
+      "lessons": 10,
+      "introductions": 0,
+      "blocks": 196
+    }
+  ],
+  "storagePrefix": "hanyu.",
+  "note": "Content inventory only; not a capacity benchmark."
+}

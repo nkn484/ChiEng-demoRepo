@@ -1,0 +1,11 @@
+import { resolve } from 'node:path';
+import { smtpAdapter,aiAdapter,storageAdapter } from './adapters.mjs';
+import { createApp } from './app.mjs';
+const production=process.env.NODE_ENV==='production';
+if(production&&!process.env.DATABASE_URL)throw new Error('DATABASE_URL is required in production');
+if(production&&!process.env.APP_ORIGIN?.startsWith('https://'))throw new Error('HTTPS APP_ORIGIN is required in production');
+if(production&&!process.env.REDIS_URL)throw new Error('REDIS_URL required for shared production rate limits');
+const port=Number(process.env.PORT||3001);
+const app=await createApp({trustProxy:process.env.TRUST_PROXY==='loopback'?'loopback':false,redisUrl:process.env.REDIS_URL,sendReset:smtpAdapter(process.env),aiProvider:aiAdapter(process.env),aiQuota:Number(process.env.AI_DAILY_QUOTA||0),storage:storageAdapter(process.env),staticRoot:process.env.SERVE_DIST==='1'?resolve('dist')+'/':undefined,directory:process.env.DATA_DIR||'.local/db',databaseUrl:process.env.DATABASE_URL,production,origin:process.env.APP_ORIGIN||`http://localhost:${port}`,logger:true});
+await app.listen({port,host:'0.0.0.0'});
+for(const signal of ['SIGINT','SIGTERM'])process.on(signal,async()=>{await app.close();process.exit(0);});

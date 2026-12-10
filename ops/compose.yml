@@ -1,0 +1,37 @@
+services:
+  api:
+    build: ..
+    environment:
+      NODE_ENV: production
+      SERVE_DIST: '1'
+      APP_ORIGIN: ${APP_ORIGIN:?HTTPS origin required}
+      DATABASE_URL: postgres://chieng:${POSTGRES_PASSWORD:?DB password required}@db:5432/chieng
+      REDIS_URL: redis://redis:6379
+    ports:
+      - '127.0.0.1:3001:3001'
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    restart: unless-stopped
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: chieng
+      POSTGRES_USER: chieng
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?DB password required}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U chieng']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+  redis:
+    image: redis:7-alpine
+    command: ['redis-server','--maxmemory','128mb','--maxmemory-policy','noeviction']
+    restart: unless-stopped
+volumes:
+  postgres:

@@ -1,0 +1,1 @@
+{"stages":[{"percent":10,"minimum":"2 peak hours"},{"percent":25,"minimum":"1 day"},{"percent":50,"minimum":"1 day"},{"percent":100,"minimum":"after go/no-go"}],"stop":{"errorRate10m":0.02,"progressFailureRate":0.005,"loginFailureBaselineMultiplier":3,"dataLoss":true},"pilot":{"users":"50-100","days":"3-5"},"productionApproved":false}
